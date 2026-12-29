@@ -20,11 +20,15 @@ export const EXPR_FUNCS = new Set(['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 
 function exprIdents(expr) {
   return [...new Set(String(expr || '').match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])].filter((k) => !EXPR_FUNCS.has(k));
 }
+// The same scalar grammar the browser evaluator accepts. This rejects quotes, brackets,
+// braces, assignment, conditional and statement syntax before any expression is evaluated.
+const EXPR_CHARS = /^[0-9A-Za-z_+\-*/%^().,\s]+$/;
 function checkExpr(expr, allowed, where, errors, push) {
   if (expr === undefined || expr === null) return;
   if (typeof expr === 'number') return;
   if (typeof expr !== 'string' || !expr.trim()) { push(where, 'expression must be a non-empty string'); return; }
   if (expr.length > 240) { push(where, 'expression is too long (max 240 characters)'); return; }
+  if (!EXPR_CHARS.test(expr)) { push(where, 'expression contains unsupported characters'); return; }
   for (const id of exprIdents(expr)) if (!allowed.has(id)) push(where, `unknown name "${id}" in expression "${expr.slice(0, 60)}"`);
 }
 
@@ -57,6 +61,10 @@ function probeToolExpressions(v, scope, push) {
       list(cfg.points, (p) => evalAt(p?.expr), 'visual.config.points');
       list(cfg.arcs, (a) => evalAt(a?.from) || evalAt(a?.to), 'visual.config.arcs');
       list(cfg.segments, (s) => evalAt(s?.from) || evalAt(s?.to), 'visual.config.segments');
+      if (cfg.highlight && typeof cfg.highlight === 'object') {
+        const err = evalAt(cfg.highlight.from) || evalAt(cfg.highlight.to);
+        if (err) push('visual.config.highlight', err);
+      }
       break;
     case 'coordinate_plane': {
       list(cfg.curves, (c) => {
@@ -237,6 +245,8 @@ export function validateAndBuild(lesson, visualize) {
       if (!ID_RE.test(k)) { push('visual.derived', `bad name ${k}`); continue; }
       if (Object.prototype.hasOwnProperty.call(scope, k)) { push(`visual.derived.${k}`, 'name collides with a control id — a derived value must not redefine a control'); continue; }
       if (typeof expr !== 'string' || !expr.trim()) { push(`visual.derived.${k}`, 'expression must be a string'); continue; }
+      if (expr.length > 240) { push(`visual.derived.${k}`, 'expression is too long (max 240 characters)'); continue; }
+      if (!EXPR_CHARS.test(expr)) { push(`visual.derived.${k}`, 'expression contains unsupported characters'); continue; }
       const allowed = new Set([...Object.keys(scope), ...EXPR_FUNCS]);
       const bad = exprIdents(expr).filter((id) => !allowed.has(id));
       if (bad.length) { push(`visual.derived.${k}`, `unknown name ${bad.join(', ')}`); continue; }
@@ -250,6 +260,10 @@ export function validateAndBuild(lesson, visualize) {
     (cfg.points || []).forEach((p, i) => checkExpr(p?.expr, allowedAll, `visual.config.points[${i}]`, errors, push));
     (cfg.arcs || []).forEach((a, i) => { checkExpr(a?.from, allowedAll, `visual.config.arcs[${i}].from`, errors, push); checkExpr(a?.to, allowedAll, `visual.config.arcs[${i}].to`, errors, push); });
     (cfg.segments || []).forEach((sg, i) => { checkExpr(sg?.from, allowedAll, `visual.config.segments[${i}].from`, errors, push); checkExpr(sg?.to, allowedAll, `visual.config.segments[${i}].to`, errors, push); });
+    if (cfg.highlight && typeof cfg.highlight === 'object') {
+      checkExpr(cfg.highlight.from, allowedAll, 'visual.config.highlight.from', errors, push);
+      checkExpr(cfg.highlight.to, allowedAll, 'visual.config.highlight.to', errors, push);
+    }
   } else if (visualize && v?.tool === 'coordinate_plane') {
     const allowedCurve = new Set([...allowedAll, 'x']);
     (cfg.curves || []).forEach((c, i) => checkExpr(c?.expr, allowedCurve, `visual.config.curves[${i}].expr`, errors, push));
@@ -298,11 +312,16 @@ export function validateAndBuild(lesson, visualize) {
     checkExpr(cfg.a, allowedAll, 'visual.config.a', errors, push);
     checkExpr(cfg.b, allowedAll, 'visual.config.b', errors, push);
   }
-  probeToolExpressions(v, scope, push);
+  // Never evaluate an expression that already failed the character/name checks above:
+  // mathjs evaluation is powerful (range/createUnit/property access), and invalid input
+  // must not reach it. A failed expression should become a retryable validation error.
+  if (errors.length === 0) probeToolExpressions(v, scope, push);
   let readouts = [];
   if (visualize && Array.isArray(v?.readouts)) {
     readouts = v.readouts.filter((r) => r && typeof r === 'object' && isStr(r.label) && isStr(r.expr)).slice(0, 6);
     for (const r of readouts) {
+      if (r.expr.length > 240) { push('visual.readouts', `expr "${r.expr.slice(0, 50)}" is too long`); continue; }
+      if (!EXPR_CHARS.test(r.expr)) { push('visual.readouts', `expr "${r.expr.slice(0, 50)}" contains unsupported characters`); continue; }
       const bad = exprIdents(r.expr).filter((id) => !allowedAll.has(id));
       if (bad.length) { push('visual.readouts', `unknown name ${bad.join(', ')} in "${r.expr.slice(0, 50)}"`); continue; }
       try {

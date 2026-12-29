@@ -2,6 +2,7 @@
 // Run with: node tests/verification.mjs
 
 import assert from 'node:assert/strict';
+import * as math from 'mathjs';
 import { validateAndBuild, answerNearMiss } from '../app/server/pipeline/planner.mjs';
 
 const results = [];
@@ -149,6 +150,38 @@ check('particles coefficient is validated as a scalar expression', () => {
   const bad = structuredClone(particleLesson);
   bad.visual.config.rows[0].molecules[0].coefficient = 'x +';
   assert.equal(validateAndBuild(bad, true).ok, false);
+});
+
+check('invalid expressions never reach mathjs (no createUnit side effect)', () => {
+  const unit = `zzzqa${Date.now()}`;
+  const bad = structuredClone(numberLine);
+  bad.visual.config.points[0].expr = `createUnit("${unit}", "2 m")`;
+  const res = validateAndBuild(bad, true);
+  assert.equal(res.ok, false);
+  assert.throws(() => math.evaluate(`3 ${unit}`), 'createUnit must not run while validating');
+
+  const badReadout = structuredClone(numberLine);
+  badReadout.visual.readouts[0].expr = `createUnit("${unit}b", "2 m")`;
+  assert.equal(validateAndBuild(badReadout, true).ok, false);
+  assert.throws(() => math.evaluate(`3 ${unit}b`), 'readout validation must not run createUnit');
+
+  const badDerived = structuredClone(numberLine);
+  badDerived.visual.derived = { y: `createUnit("${unit}c", "2 m")` };
+  assert.equal(validateAndBuild(badDerived, true).ok, false);
+  assert.throws(() => math.evaluate(`3 ${unit}c`), 'derived validation must not run createUnit');
+
+  const bomb = structuredClone(numberLine);
+  bomb.visual.config.points[0].expr = 'range(0, 30000000)';
+  assert.equal(validateAndBuild(bomb, true).ok, false);
+});
+
+check('quotes, brackets, assignment, statements and property access are rejected', () => {
+  for (const expr of ['x["constructor"]', 'x[0]', 'x = 1', 'x ? 1 : 2', '1; 2', 'x.__proto__', 'x.constructor']) {
+    const bad = structuredClone(plane);
+    bad.visual.config.curves[0].expr = expr;
+    const res = validateAndBuild(bad, true);
+    assert.equal(res.ok, false, `${expr} should be rejected`);
+  }
 });
 
 const failed = results.filter((x) => !x.ok);
