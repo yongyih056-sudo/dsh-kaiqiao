@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "KaiQiao",
+    "description": "A native sidebar panel for interactive KaiQiao lessons, using DSH's configured model.",
+    "detail": "docs/DETAIL.md"
+  }
+}

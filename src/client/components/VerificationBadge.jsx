@@ -1,0 +1,51 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { IconShield, IconCheck, IconAlert, IconLock } from './Icons.jsx';
+
+export default function VerificationBadge({ verification }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onDoc = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+  if (!verification) return null;
+  const ok = verification.status !== 'checks_failed' && verification.status !== 'invalid';
+  const checks = verification.checks || [];
+  const passed = checks.filter((c) => c.pass).length;
+  const totalSec = verification.timings?.total ? Math.round(verification.timings.total / 1000) : null;
+
+  return (
+    <span className="vbadge-wrap" ref={wrapRef}>
+      <button type="button" className={`vbadge ${ok ? 'ok' : 'bad'}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} title="看看这节课是怎么被检查的">
+        <IconShield size={16} />{ok ? '已校验' : '校验未通过'}
+      </button>
+      {open && (
+        <div className="vpop card" role="dialog" aria-label="这节课是怎么被检查的">
+          <div className="vpop-head">
+            <div className={`vpop-mark ${ok ? 'ok' : 'bad'}`}>{ok ? <IconCheck size={20} /> : <IconAlert size={20} />}</div>
+            <div>
+              <div className="vpop-title">这节课的配置已经过自动校验</div>
+              <div className="vpop-lead">{ok ? '图形配置、公式和读数都逐项检查过，能正常显示和计算。' : '这节课没有通过自动校验，请谨慎参考。'}</div>
+            </div>
+          </div>
+          <div className="vpop-block">
+            <div className="vpop-h"><span className="vpop-num">1</span>自动检查</div>
+            <div className="vpop-big">{passed} / {checks.length} 项通过</div>
+            <ul className="vpop-checks">
+              {checks.map((c, i) => (
+                <li key={i} className={c.pass ? 'ok' : 'bad'}><span className="tick">{c.pass ? '✓' : '✗'}</span>{c.desc}{!c.pass && c.detail ? `（${c.detail}）` : ''}</li>
+              ))}
+              {checks.length === 0 && <li className="bad">这次没有拿到自检结果</li>}
+            </ul>
+          </div>
+          {totalSec && <div className="vpop-foot">生成用时 {totalSec} 秒 · <IconLock size={14} />由内置渲染器绘制，不加载外部页面</div>}
+          {!totalSec && <div className="vpop-foot"><IconLock size={14} />由内置渲染器绘制，不加载外部页面</div>}
+        </div>
+      )}
+    </span>
+  );
+}

@@ -1,0 +1,386 @@
+// One-call lesson planner for the declarative visual toolkit.
+// One compact JSON reply replaces: triage + design + 20KB HTML build + browser repair + independent review.
+// Verification is a deterministic local schema/expression check (sub-millisecond), because the
+// renderer is our own trusted React/SVG runtime instead of arbitrary generated code.
+
+import * as math from 'mathjs';
+import { chatJson, MODELS, isAbortError } from '../llm.mjs';
+import { plannerMessages } from '../prompts.mjs';
+const DOMAINS = ['math', 'physics', 'chemistry', 'biology', 'chinese', 'english', 'history', 'geography', 'cs', 'other'];
+
+export const TOOLS = new Set(['number_line', 'coordinate_plane', 'bar_model', 'cycle_flow', 'comparison', 'geometry', 'fraction', 'timeline', 'circuit', 'lever', 'chart', 'particles', 'forces', 'place_value', 'vertical']);
+export const ALL_TOOLS = new Set([...TOOLS, 'text_steps']);
+export const INTERACTIVE_TOOLS = new Set(['number_line', 'coordinate_plane', 'bar_model', 'geometry', 'fraction', 'chart', 'particles', 'forces', 'place_value', 'vertical', 'lever', 'circuit']);
+const ID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const isStr = (x) => typeof x === 'string' && x.trim().length > 0;
+const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+// Keep in sync with FUNCS in web/src/lib/expr.js.
+export const EXPR_FUNCS = new Set(['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'abs', 'min', 'max', 'round', 'floor', 'ceil', 'pow', 'log', 'exp', 'sign', 'hypot', 'pi', 'PI', 'E']);
+function exprIdents(expr) {
+  return [...new Set(String(expr || '').match(/[A-Za-z_][A-Za-z0-9_]*/g) || [])].filter((k) => !EXPR_FUNCS.has(k));
+}
+function checkExpr(expr, allowed, where, errors, push) {
+  if (expr === undefined || expr === null) return;
+  if (typeof expr === 'number') return;
+  if (typeof expr !== 'string' || !expr.trim()) { push(where, 'expression must be a non-empty string'); return; }
+  for (const id of exprIdents(expr)) if (!allowed.has(id)) push(where, `unknown name "${id}" in expression "${expr.slice(0, 60)}"`);
+}
+
+function validateAndBuild(lesson, visualize) {
+  const errors = [];
+  const push = (p, m) => errors.push(`${p}: ${m}`);
+  if (!lesson || typeof lesson !== 'object') return { ok: false, errors: ['lesson: missing'] };
+
+  const meta = lesson.meta;
+  if (!meta || typeof meta !== 'object') push('meta', 'missing');
+  else {
+    if (!isStr(meta.title)) push('meta.title', 'missing');
+    if (!isStr(meta.subject)) push('meta.subject', 'missing');
+    else if (!/(小学|初中|高中|一年级|二年级|三年级|四年级|五年级|六年级|初一|初二|初三|高一|高二|高三)/.test(meta.subject)) push('meta.subject', 'must include a grade band, e.g. "初中数学 · 相反数"');
+    if (!isStr(meta.summary)) push('meta.summary', 'missing');
+    if (!DOMAINS.includes(meta.domain)) push('meta.domain', `must be one of ${DOMAINS.join('|')}`);
+  }
+  const dg = lesson.diagnosis;
+  if (!dg || typeof dg !== 'object') push('diagnosis', 'missing');
+  else {
+    if (!isStr(dg.bigIdea)) push('diagnosis.bigIdea', 'missing');
+    if (!isStr(dg.whyHard)) push('diagnosis.whyHard', 'missing');
+  }
+
+  const v = lesson.visual;
+  if (!v || typeof v !== 'object') push('visual', 'missing');
+  else {
+    if (visualize) {
+      if (!TOOLS.has(v.tool)) push('visual.tool', `must be one of ${[...TOOLS].join('|')}`);
+    } else if (v.tool !== 'text_steps') push('visual.tool', 'must be text_steps when visualization is off');
+    if (!v.config || typeof v.config !== 'object') push('visual.config', 'missing');
+    const cfg = v.config || {};
+    // controls / derived / readouts belong to the top level of visual; inside config they are silently ignored.
+    for (const k of ['controls', 'derived', 'readouts']) {
+      if (cfg[k] !== undefined) push(`visual.config.${k}`, `${k} must be at the top level of visual, not inside config`);
+    }
+    if (v.tool === 'number_line') {
+      if (!isNum(cfg.min) || !isNum(cfg.max) || cfg.min >= cfg.max) push('visual.config', 'number_line needs numeric min < max');
+    } else if (v.tool === 'coordinate_plane') {
+      const okRange = (r) => Array.isArray(r) && r.length === 2 && isNum(Number(r[0])) && isNum(Number(r[1])) && Number(r[0]) < Number(r[1]);
+      if (!okRange(cfg.xRange) || !okRange(cfg.yRange)) push('visual.config', 'coordinate_plane needs xRange/yRange [min,max]');
+      if (![cfg.curves, cfg.points, cfg.segments, cfg.polygons].some((a) => Array.isArray(a) && a.length)) push('visual.config', 'coordinate_plane needs curves/points/segments/polygons');
+    } else if (v.tool === 'bar_model') {
+      if (!Array.isArray(cfg.bars) || !cfg.bars.length) push('visual.config.bars', 'need at least one bar');
+    } else if (v.tool === 'cycle_flow') {
+      if (!Array.isArray(cfg.steps) || !cfg.steps.length) push('visual.config.steps', 'need at least one step');
+    } else if (v.tool === 'comparison') {
+      if (!Array.isArray(cfg.columns) || !cfg.columns.length) push('visual.config.columns', 'need at least one column');
+    } else if (v.tool === 'geometry') {
+      if (!Array.isArray(cfg.points) || !cfg.points.length) push('visual.config.points', 'geometry needs points [{id,x,y}]');
+      if (![cfg.polygons, cfg.circles, cfg.segments].some((a) => Array.isArray(a) && a.length)) push('visual.config', 'geometry needs polygons, circles or segments');
+    } else if (v.tool === 'fraction') {
+      if (!Array.isArray(cfg.rows) || !cfg.rows.length) push('visual.config.rows', 'fraction needs rows [{label,num,den}]');
+    } else if (v.tool === 'timeline') {
+      if (!Array.isArray(cfg.events) || !cfg.events.length) push('visual.config.events', 'timeline needs events [{time,title}]');
+    } else if (v.tool === 'circuit') {
+      if (!['series', 'parallel'].includes(cfg.type)) push('visual.config.type', 'must be series|parallel');
+      if (!Array.isArray(cfg.resistors) || !cfg.resistors.length) push('visual.config.resistors', 'need resistors [{label,value}]');
+    } else if (v.tool === 'lever') {
+      if (![cfg.left, cfg.right].some((a) => Array.isArray(a) && a.length)) push('visual.config', 'lever needs left/right weights [{weight,distance}]');
+    } else if (v.tool === 'chart') {
+      if (!['bar', 'line', 'pie'].includes(cfg.type)) push('visual.config.type', 'must be bar|line|pie');
+      if (!Array.isArray(cfg.labels) || !cfg.labels.length) push('visual.config.labels', 'need labels');
+      if (!Array.isArray(cfg.values) || !cfg.values.length) push('visual.config.values', 'need values');
+    } else if (v.tool === 'particles') {
+      if (!Array.isArray(cfg.rows) || !cfg.rows.length) push('visual.config.rows', 'particles needs rows [{label, molecules:[{name, atoms:[{el,count}]}]}]');
+    } else if (v.tool === 'forces') {
+      if (!Array.isArray(cfg.forces) || !cfg.forces.length) push('visual.config.forces', 'forces needs [{label, value, angle}]');
+    } else if (v.tool === 'place_value') {
+      if (!Array.isArray(cfg.places) || !cfg.places.length) push('visual.config.places', 'need places');
+      if (!Array.isArray(cfg.digits) || !cfg.digits.length) push('visual.config.digits', 'need digits');
+    } else if (v.tool === 'vertical') {
+      if (!['+', '-', '×'].includes(cfg.op)) push('visual.config.op', 'must be +|-|×');
+    } else if (v.tool === 'text_steps') {
+      if (!Array.isArray(cfg.steps) || !cfg.steps.length) push('visual.config.steps', 'need at least one step');
+    }
+  }
+
+  const sol = lesson.solution;
+  if (!sol || typeof sol !== 'object') push('solution', 'missing worked solution');
+  else {
+    if (!isStr(sol.answer)) push('solution.answer', 'missing');
+    if (!Array.isArray(sol.steps) || !sol.steps.length) push('solution.steps', 'need at least one step');
+    else if (sol.steps.length > 8) push('solution.steps', 'use at most 8 steps');
+  }
+
+  let controls = [];
+  if (visualize && Array.isArray(v?.controls)) {
+    const seen = new Set();
+    for (const c of v.controls) {
+      if (!c || typeof c !== 'object' || !isStr(c.id) || !ID_RE.test(c.id)) { push('visual.controls', 'each control needs an ASCII id'); continue; }
+      if (seen.has(c.id)) { push('visual.controls', `duplicate id ${c.id}`); continue; }
+      seen.add(c.id);
+      if (!isStr(c.label)) push(`visual.controls.${c.id}.label`, 'missing');
+      const val = Number(c.value);
+      if (!Number.isFinite(val)) { push(`visual.controls.${c.id}.value`, 'must be a number'); continue; }
+      const min = c.min !== undefined && Number.isFinite(Number(c.min)) ? Number(c.min) : val - 10;
+      const max = c.max !== undefined && Number.isFinite(Number(c.max)) ? Number(c.max) : val + 10;
+      if (min >= max) push(`visual.controls.${c.id}`, 'min must be < max');
+      const step = c.step !== undefined && Number(c.step) > 0 ? Number(c.step) : (max - min) / 100;
+      controls.push({ id: c.id, label: c.label, min, max, step, value: Math.min(max, Math.max(min, val)), unit: typeof c.unit === 'string' ? c.unit : '', digits: Number.isFinite(Number(c.digits)) ? Number(c.digits) : undefined });
+    }
+    if (controls.length > 4) { push('visual.controls', 'use at most 4 controls'); }
+  }
+  // A numeric tool with nothing to drag is a static picture, not an interactive lesson.
+  if (visualize && INTERACTIVE_TOOLS.has(v?.tool) && controls.length === 0) {
+    push('visual.controls', `${v.tool} needs at least 1 control so the learner can drag something`);
+  }
+
+  const scope = Object.fromEntries(controls.map((c) => [c.id, c.value]));
+  const derived = {};
+  if (visualize && v?.derived && typeof v.derived === 'object' && !Array.isArray(v.derived)) {
+    for (const [k, expr] of Object.entries(v.derived).slice(0, 12)) {
+      if (!ID_RE.test(k)) { push('visual.derived', `bad name ${k}`); continue; }
+      if (Object.prototype.hasOwnProperty.call(scope, k)) { push(`visual.derived.${k}`, 'name collides with a control id — a derived value must not redefine a control'); continue; }
+      if (typeof expr !== 'string' || !expr.trim()) { push(`visual.derived.${k}`, 'expression must be a string'); continue; }
+      const allowed = new Set([...Object.keys(scope), ...EXPR_FUNCS]);
+      const bad = exprIdents(expr).filter((id) => !allowed.has(id));
+      if (bad.length) { push(`visual.derived.${k}`, `unknown name ${bad.join(', ')}`); continue; }
+      try { const val = math.evaluate(expr, scope); if (typeof val !== 'number' || !Number.isFinite(val)) { push(`visual.derived.${k}`, 'does not evaluate to a finite number'); continue; } scope[k] = val; derived[k] = expr; }
+      catch (e) { push(`visual.derived.${k}`, `invalid expression: ${String(e.message || e).slice(0, 60)}`); }
+    }
+  }
+  const allowedAll = new Set([...Object.keys(scope), ...EXPR_FUNCS]);
+  const cfg = v?.config || {};
+  if (visualize && v?.tool === 'number_line') {
+    (cfg.points || []).forEach((p, i) => checkExpr(p?.expr, allowedAll, `visual.config.points[${i}]`, errors, push));
+    (cfg.arcs || []).forEach((a, i) => { checkExpr(a?.from, allowedAll, `visual.config.arcs[${i}].from`, errors, push); checkExpr(a?.to, allowedAll, `visual.config.arcs[${i}].to`, errors, push); });
+    (cfg.segments || []).forEach((sg, i) => { checkExpr(sg?.from, allowedAll, `visual.config.segments[${i}].from`, errors, push); checkExpr(sg?.to, allowedAll, `visual.config.segments[${i}].to`, errors, push); });
+  } else if (visualize && v?.tool === 'coordinate_plane') {
+    const allowedCurve = new Set([...allowedAll, 'x']);
+    (cfg.curves || []).forEach((c, i) => checkExpr(c?.expr, allowedCurve, `visual.config.curves[${i}].expr`, errors, push));
+    (cfg.points || []).forEach((p, i) => { checkExpr(p?.x, allowedAll, `visual.config.points[${i}].x`, errors, push); checkExpr(p?.y, allowedAll, `visual.config.points[${i}].y`, errors, push); });
+    (cfg.segments || []).forEach((sg, i) => { (sg?.from || []).forEach((e, j) => checkExpr(e, allowedAll, `visual.config.segments[${i}].from[${j}]`, errors, push)); (sg?.to || []).forEach((e, j) => checkExpr(e, allowedAll, `visual.config.segments[${i}].to[${j}]`, errors, push)); });
+    (cfg.polygons || []).forEach((pg, i) => (pg?.points || []).forEach((pt, j) => (pt || []).forEach((e, k) => checkExpr(e, allowedAll, `visual.config.polygons[${i}].points[${j}][${k}]`, errors, push))));
+  } else if (visualize && v?.tool === 'bar_model') {
+    (cfg.bars || []).forEach((b, i) => { checkExpr(b?.expr ?? b?.value, allowedAll, `visual.config.bars[${i}].expr`, errors, push); if (b?.max !== undefined) checkExpr(b.max, allowedAll, `visual.config.bars[${i}].max`, errors, push); });
+  } else if (visualize && v?.tool === 'geometry') {
+    const ids = new Set();
+    (cfg.points || []).forEach((p, i) => {
+      if (!p || !isStr(p.id) || !ID_RE.test(p.id)) { push(`visual.config.points[${i}].id`, 'ASCII id required'); return; }
+      if (ids.has(p.id)) push(`visual.config.points[${i}]`, `duplicate id ${p.id}`);
+      ids.add(p.id);
+      checkExpr(p.x, allowedAll, `visual.config.points[${i}].x`, errors, push);
+      checkExpr(p.y, allowedAll, `visual.config.points[${i}].y`, errors, push);
+    });
+    const need = (id, where) => { if (!ids.has(id)) push(where, `unknown point "${id}"`); };
+    (cfg.polygons || []).forEach((pg, i) => {
+      if (!Array.isArray(pg?.points) || pg.points.length < 3) { push(`visual.config.polygons[${i}].points`, 'need >= 3 point ids'); return; }
+      pg.points.forEach((id, j) => need(id, `visual.config.polygons[${i}].points[${j}]`));
+    });
+    (cfg.circles || []).forEach((c, i) => { need(c?.center, `visual.config.circles[${i}].center`); checkExpr(c?.r, allowedAll, `visual.config.circles[${i}].r`, errors, push); });
+    (cfg.segments || []).forEach((sg, i) => { need(sg?.from, `visual.config.segments[${i}].from`); need(sg?.to, `visual.config.segments[${i}].to`); });
+    (cfg.angles || []).forEach((a, i) => { need(a?.at, `visual.config.angles[${i}].at`); need(a?.from, `visual.config.angles[${i}].from`); need(a?.to, `visual.config.angles[${i}].to`); });
+  } else if (visualize && v?.tool === 'fraction') {
+    (cfg.rows || []).forEach((r, i) => { checkExpr(r?.num, allowedAll, `visual.config.rows[${i}].num`, errors, push); checkExpr(r?.den, allowedAll, `visual.config.rows[${i}].den`, errors, push); });
+  } else if (visualize && v?.tool === 'circuit') {
+    checkExpr(cfg.battery, allowedAll, 'visual.config.battery', errors, push);
+    (cfg.resistors || []).forEach((r, i) => checkExpr(r?.value, allowedAll, `visual.config.resistors[${i}].value`, errors, push));
+  } else if (visualize && v?.tool === 'lever') {
+    checkExpr(cfg.fulcrum, allowedAll, 'visual.config.fulcrum', errors, push);
+    ['left', 'right'].forEach((side) => (cfg[side] || []).forEach((w, i) => { checkExpr(w?.weight, allowedAll, `visual.config.${side}[${i}].weight`, errors, push); checkExpr(w?.distance, allowedAll, `visual.config.${side}[${i}].distance`, errors, push); }));
+  } else if (visualize && v?.tool === 'chart') {
+    (cfg.values || []).forEach((e, i) => checkExpr(e, allowedAll, `visual.config.values[${i}]`, errors, push));
+  } else if (visualize && v?.tool === 'particles') {
+    (cfg.rows || []).forEach((r, i) => (r?.molecules || []).forEach((m, j) => (m?.atoms || []).forEach((a, k) => checkExpr(a?.count ?? 1, allowedAll, `visual.config.rows[${i}].molecules[${j}].atoms[${k}].count`, errors, push))));
+  } else if (visualize && v?.tool === 'forces') {
+    (cfg.forces || []).forEach((f, i) => checkExpr(f?.value, allowedAll, `visual.config.forces[${i}].value`, errors, push));
+  } else if (visualize && v?.tool === 'place_value') {
+    (cfg.digits || []).forEach((d, i) => checkExpr(d, allowedAll, `visual.config.digits[${i}]`, errors, push));
+  } else if (visualize && v?.tool === 'vertical') {
+    checkExpr(cfg.a, allowedAll, 'visual.config.a', errors, push);
+    checkExpr(cfg.b, allowedAll, 'visual.config.b', errors, push);
+  }
+  let readouts = [];
+  if (visualize && Array.isArray(v?.readouts)) {
+    readouts = v.readouts.filter((r) => r && typeof r === 'object' && isStr(r.label) && isStr(r.expr)).slice(0, 6);
+    for (const r of readouts) {
+      const bad = exprIdents(r.expr).filter((id) => !allowedAll.has(id));
+      if (bad.length) { push('visual.readouts', `unknown name ${bad.join(', ')} in "${r.expr.slice(0, 50)}"`); continue; }
+      try {
+        const val = math.evaluate(String(r.expr), scope);
+        if (typeof val !== 'number' || !Number.isFinite(val)) push('visual.readouts', `expr "${r.expr}" did not evaluate to a number`);
+      } catch (e) { push('visual.readouts', `expr "${r.expr}" is not valid: ${String(e.message || e).slice(0, 80)}`); }
+    }
+    // A readout that never changes when the learner drags a slider is a dead label, not a readout.
+    // Probe it for real: evaluate the readouts at the default values and at the far end of each control.
+    if (controls.length > 0 && readouts.length > 0 && !errors.some((e) => /^visual\.(readouts|derived)/.test(e))) {
+      const evalAll = (vals) => {
+        const s = { ...vals };
+        for (const [k, expr] of Object.entries(derived)) s[k] = math.evaluate(expr, s);
+        return readouts.map((r) => math.evaluate(String(r.expr), s));
+      };
+      try {
+        const base = evalAll(scope);
+        let moves = false;
+        for (const c of controls) {
+          const alt = { ...scope, [c.id]: c.value === c.min ? c.max : c.min };
+          const r2 = evalAll(alt);
+          if (r2.some((x, i) => Math.abs(x - base[i]) > 1e-9)) { moves = true; break; }
+        }
+        if (!moves) push('visual.readouts', 'no readout changes when any control moves — compute at least one readout from the controls (e.g. via derived)');
+      } catch { /* expression errors were already reported above */ }
+    }
+  }
+
+  let assessment = [];
+  if (Array.isArray(lesson.assessment)) {
+    for (const q of lesson.assessment.slice(0, 4)) {
+      if (!q || q.type !== 'mcq') { push('assessment', 'only optional multiple-choice (mcq) questions are allowed'); continue; }
+      if (!isStr(q.id) || !isStr(q.prompt) || !Array.isArray(q.options) || q.options.length < 2 || !q.options.includes(q.answer)) { push('assessment', 'mcq needs id, prompt, >=2 options and answer in options'); continue; }
+      assessment.push({ id: String(q.id), type: 'mcq', prompt: q.prompt, options: q.options.map(String), answer: String(q.answer), explain: typeof q.explain === 'string' ? q.explain : '', misconception: typeof q.misconception === 'string' ? q.misconception : undefined });
+    }
+  }
+
+  if (errors.length) return { ok: false, errors };
+
+  const visual = {
+    tool: v.tool,
+    title: typeof v.title === 'string' ? v.title : '',
+    caption: typeof v.caption === 'string' ? v.caption : '',
+    config: v.config || {},
+    controls,
+    derived,
+    readouts,
+    notes: Array.isArray(v.notes) ? v.notes.filter((x) => typeof x === 'string').slice(0, 3) : [],
+  };
+  const tutor = lesson.tutor && typeof lesson.tutor === 'object' ? {
+    opening: typeof lesson.tutor.opening === 'string' ? lesson.tutor.opening : '',
+    followups: Array.isArray(lesson.tutor.followups) ? lesson.tutor.followups.filter((x) => typeof x === 'string').slice(0, 3) : [],
+  } : { opening: '', followups: [] };
+  const diagnosis = { ...dg };
+  if (Array.isArray(dg.misconceptions)) diagnosis.misconceptions = dg.misconceptions.filter((m) => m && isStr(m.id) && isStr(m.text));
+  const solution = {
+    answer: typeof sol.answer === 'string' ? sol.answer : '',
+    steps: (Array.isArray(sol.steps) ? sol.steps : []).filter((st) => st && isStr(st.title || st.body)).slice(0, 8).map((st) => ({ title: typeof st.title === 'string' ? st.title : '', body: typeof st.body === 'string' ? st.body : '', formula: typeof st.formula === 'string' ? st.formula : '' })),
+  };
+  const spec = {
+    meta,
+    diagnosis,
+    solution,
+    contract: { vars: controls.map((c) => ({ id: c.id, label: c.label, value: c.value, min: c.min, max: c.max, step: c.step, unit: c.unit })) },
+    tutor,
+    assessment,
+    experience: { kind: 'visual', visual },
+  };
+  return { ok: true, spec };
+}
+
+/**
+ * Conservative numeric self-check: an integer ≥ 10 in solution.answer that sits within 10% of a
+ * computed value (readout / derived / control) but is not equal to it is a likely arithmetic slip.
+ * Small numbers are ignored on purpose — "2 个" or "第 3 步" would otherwise match everything.
+ */
+export function answerNearMiss(spec) {
+  const v = spec?.experience?.visual;
+  const answer = String(spec?.solution?.answer || '');
+  if (!v || !answer) return [];
+  const scope = {};
+  for (const c of v.controls || []) scope[c.id] = c.value;
+  const computed = [];
+  for (const [k, e] of Object.entries(v.derived || {})) { try { scope[k] = math.evaluate(e, scope); computed.push(scope[k]); } catch { /* reported by validateAndBuild */ } }
+  for (const r of v.readouts || []) { try { const x = math.evaluate(String(r.expr), scope); if (typeof x === 'number') computed.push(x); } catch { /* reported by validateAndBuild */ } }
+  for (const c of v.controls || []) computed.push(c.value);
+  const nums = (answer.match(/\d+(?:\.\d+)?/g) || []).map(Number).filter((x) => Number.isInteger(x) && x >= 10);
+  const out = [];
+  for (const x of nums) {
+    for (const y of computed) {
+      if (!Number.isInteger(y) || y < 10) continue;
+      const d = Math.abs(x - y);
+      if (d > 0 && d <= Math.max(1, Math.abs(y) * 0.1)) { out.push({ answer: x, computed: y }); break; }
+    }
+  }
+  return out;
+}
+
+/**
+ * Single-call planner. Returns { kind:'none'|'homework'|'lesson'|'error', ... }.
+ */
+export async function planLesson({ input, imageDataUrl, visualize = true, hint, signal, onStage = () => {} }) {
+  const t0 = Date.now();
+  const model = imageDataUrl ? MODELS.vision : MODELS.architect;
+  // Latency: the first attempt runs with reasoning off (fast). Only if the JSON fails validation
+  // do we retry — and then, for hard inputs, allow a little reasoning so the second try can succeed.
+  const complexTask = Boolean(imageDataUrl) || String(input || '').length > 70 || /(最大|最小|证明|动点|几何|二次函数|抛物线|方程|综合|求[^，。]{0,8}值|cos|sin|tan|导数|积分)/.test(String(input || ''));
+
+  // One planning pass (up to 2 model calls). Returns a final result, or { retry: true, errors }
+  // when both calls produced a lesson that failed validation.
+  const tryPlan = async (vis) => {
+    let messages = plannerMessages({ input, imageDataUrl, visualize: vis, hint });
+    let lastErrors = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      let out;
+      try {
+        const effort = attempt === 0 ? 'none' : (complexTask ? 'low' : 'none');
+        out = await chatJson({ model, messages, temperature: 0.35, maxTokens: vis ? 6000 : 3500, timeoutMs: 180000, retries: 2, signal, extra: { reasoning_effort: effort } });
+      } catch (e) {
+        if (isAbortError(e)) throw e;
+        const status = Number(e?.status || 0);
+        const netErr = /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|network/i.test(`${e?.message || ''} ${e?.cause?.code || ''}`);
+        const errorCode = netErr ? 'llm_unreachable' : status === 402 || status === 403 || status === 401 ? 'llm_unavailable' : status === 429 ? 'llm_busy' : status === 408 || status === 504 ? 'llm_timeout' : 'generation_failed';
+        return { kind: 'error', errorCode, timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
+      }
+      const j = out.json || {};
+      if (j.kind === 'none') return { kind: 'none', note: typeof j.note === 'string' ? j.note.slice(0, 100) : '没有看到可以学习的题目。' };
+      if (j.kind === 'homework') {
+        const questions = Array.isArray(j.questions) ? j.questions.slice(0, 30).map((q, i) => ({ id: String(q?.id ?? i + 1), text: String(q?.text ?? '').slice(0, 200) })).filter((q) => q.text) : [];
+        if (!questions.length) { lastErrors = ['homework: questions missing']; }
+        else return { kind: 'homework', questions };
+      } else if (j.kind === 'lesson' || j.lesson) {
+        const res = validateAndBuild(j.lesson || j, vis);
+        if (res.ok) {
+          const ms = Date.now() - t0;
+          const misses = answerNearMiss(res.spec);
+          const checks = [
+            { desc: `结构校验通过：${res.spec.experience.visual.tool} 工具配置有效`, pass: true, detail: '' },
+            { desc: res.spec.contract.vars.length ? `可调变量 ${res.spec.contract.vars.length} 个，读数公式可计算` : '讲解步骤完整，无非法输入项', pass: true, detail: '' },
+            { desc: '答案里的数字与读数/推导一致', pass: misses.length === 0, detail: misses.length ? `答案里的 ${misses[0].answer} 与读数 ${misses[0].computed} 不一致` : '' },
+          ];
+          return {
+            kind: 'lesson', spec: res.spec,
+            verification: { status: 'verified', checks, allChecksPass: misses.length === 0, repairRounds: 0, models: { architect: model }, timings: { plan: ms, total: ms }, log: [], mode: vis ? 'visual-toolkit' : 'text-steps' },
+          };
+        }
+        lastErrors = res.errors;
+        console.warn(`[planner] ${vis ? 'visual' : 'text'} attempt ${attempt + 1} invalid: ${res.errors.slice(0, 3).join(' | ')}`);
+      } else {
+        lastErrors = ['kind: must be lesson | homework | none'];
+      }
+      if (attempt === 0) {
+        messages = [
+          ...messages,
+          { role: 'assistant', content: JSON.stringify(j).slice(0, 5000) },
+          { role: 'user', content: `上面的 JSON 有以下问题，请修正后重新输出完整 JSON（只输出 JSON）：\n${lastErrors.slice(0, 8).join('\n')}` },
+        ];
+      }
+    }
+    return { retry: true, errors: lastErrors };
+  };
+
+  onStage('understand', visualize ? '正在选择合适的形象化工具…' : '正在整理讲解思路…');
+  const first = await tryPlan(visualize);
+  if (!first.retry) return first;
+  // Fallback: a plain text lesson is far easier to get right than a visual spec — try once before giving up.
+  if (visualize) {
+    onStage('understand', '换一种更稳的讲法…');
+    const second = await tryPlan(false);
+    if (!second.retry) return second;
+    return { kind: 'error', errorCode: 'generation_failed', detail: second.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
+  }
+  return { kind: 'error', errorCode: 'generation_failed', detail: first.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
+}
+
+/** Compatibility wrapper for tutor "换个讲法" rebuilds. */
+export async function generateLesson({ input, imageDataUrl, hint, alt, signal, onStage = () => {} }) {
+  const res = await planLesson({ input, imageDataUrl, visualize: true, hint: [hint, alt ? '换一种不同的可视化方式与讲法。' : ''].filter(Boolean).join('\n'), signal, onStage });
+  if (res.kind === 'lesson') return { spec: res.spec, verification: res.verification };
+  return { spec: null, errorCode: res.errorCode || 'generation_failed', verification: { status: 'invalid', checks: [], allChecksPass: false, repairRounds: 0, timings: res.timings || {}, log: [] } };
+}

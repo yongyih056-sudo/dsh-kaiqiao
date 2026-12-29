@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "开窍",
+    "description": "在左侧边栏固定「开窍」入口，用原生 React 面板生成互动课；使用 DSH 当前配置的模型。",
+    "detail": "docs/DETAIL.md"
+  }
+}

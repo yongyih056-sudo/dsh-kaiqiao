@@ -1,0 +1,2386 @@
+{
+  "version": 1,
+  "lessons": [
+    {
+      "id": "meeting",
+      "question": "小明每分钟走 60 米，小红每分钟走 40 米，两人从相距 3000 米的两地同时相向出发，几分钟后相遇？",
+      "title": "两人相向而行，几分钟碰面？",
+      "subject": "小学数学 · 相遇问题",
+      "summary": "用速度和×时间=路程，求出两人相向而行的相遇时间。",
+      "spec": {
+        "meta": {
+          "title": "两人相向而行，几分钟碰面？",
+          "domain": "math",
+          "subject": "小学数学 · 相遇问题",
+          "summary": "用速度和×时间=路程，求出两人相向而行的相遇时间。",
+          "question": "小明每分钟走 60 米，小红每分钟走 40 米，两人从相距 3000 米的两地同时相向出发，几分钟后相遇？"
+        },
+        "diagnosis": {
+          "bigIdea": "两人相向而行时，每分钟两人之间的距离一共缩短“速度和”，所以相遇时间 = 总路程 ÷ 速度和。",
+          "whyHard": "初学者容易只盯着一个人的速度，或把两人的速度相减，忘了两人是同时向中间靠近的。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "用 3000 ÷ 60 或 3000 ÷ 40 算相遇时间",
+              "why": "只考虑了一个人在走，忽略了另一个人也在同时缩短距离。"
+            },
+            {
+              "id": "m2",
+              "text": "用 3000 ÷ (60 - 40) 算",
+              "why": "把相向而行误当成追及问题，速度和应相加而不是相减。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "30 分钟后相遇。",
+          "steps": [
+            {
+              "title": "第 1 步：求速度和",
+              "body": "两人相向而行，每分钟缩短的距离是两人速度之和：60 + 40 = 100（米/分）。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：用总路程除以速度和",
+              "body": "总路程 3000 米，每分钟缩短 100 米，所以相遇时间 = 3000 ÷ 100 = 30（分钟）。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：检验",
+              "body": "30 分钟小明走 60×30=1800 米，小红走 40×30=1200 米，1800+1200=3000 米，正好走完全程，答案正确。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "v",
+              "label": "小红的速度",
+              "value": 40,
+              "min": 10,
+              "max": 80,
+              "step": 5,
+              "unit": "米/分"
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先看看两根速度条合起来有多长，再想想 3000 米里能装下几个这样的“合起来”。",
+          "followups": [
+            "如果小红每分钟走 50 米，相遇时间会变长还是变短？",
+            "如果两人同向而行，小明追小红，又该怎么算？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "两人相向而行，求相遇时间时，应该用总路程除以什么？",
+            "options": [
+              "两人的速度差",
+              "两人的速度和",
+              "其中一个人的速度"
+            ],
+            "answer": "两人的速度和",
+            "explain": "相向而行时两人同时缩短距离，每分钟缩短的是速度和。",
+            "misconception": "m2"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "若两人速度不变，相距 6000 米，几分钟后相遇？",
+            "options": [
+              "30 分钟",
+              "60 分钟",
+              "100 分钟"
+            ],
+            "answer": "60 分钟",
+            "explain": "6000 ÷ (60+40) = 60 分钟。",
+            "misconception": "m1"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "bar_model",
+            "title": "每分钟缩短多少距离",
+            "caption": "拖动小红的速度，看两根速度条合起来怎么变",
+            "config": {
+              "bars": [
+                {
+                  "label": "小明每分钟",
+                  "expr": "60",
+                  "unit": "米",
+                  "color": "primary"
+                },
+                {
+                  "label": "小红每分钟",
+                  "expr": "v",
+                  "unit": "米",
+                  "color": "accent"
+                },
+                {
+                  "label": "两人合计每分钟",
+                  "expr": "60+v",
+                  "unit": "米",
+                  "color": "green"
+                }
+              ]
+            },
+            "controls": [
+              {
+                "id": "v",
+                "label": "小红的速度",
+                "min": 10,
+                "max": 80,
+                "step": 5,
+                "value": 40,
+                "unit": "米/分"
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "速度和",
+                "expr": "60+v",
+                "unit": "米/分",
+                "digits": 0,
+                "accent": true
+              },
+              {
+                "label": "相遇时间",
+                "expr": "3000/(60+v)",
+                "unit": "分钟",
+                "digits": 1,
+                "accent": true
+              }
+            ],
+            "notes": [
+              "两人同时走，每分钟一共缩短 60+v 米。",
+              "3000 米里有几个这样的“合起来”，就需要几分钟。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：bar_model 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 1 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 10731,
+          "total": 10731
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "trapezoid",
+      "question": "梯形面积公式怎么来的？为什么是（上底+下底）×高÷2？",
+      "title": "两个梯形拼一拼，面积公式就出来了",
+      "subject": "小学数学 · 梯形面积公式",
+      "summary": "用两个完全一样的梯形拼成平行四边形，推出梯形面积=(上底+下底)×高÷2。",
+      "spec": {
+        "meta": {
+          "title": "两个梯形拼一拼，面积公式就出来了",
+          "domain": "math",
+          "subject": "小学数学 · 梯形面积公式",
+          "summary": "用两个完全一样的梯形拼成平行四边形，推出梯形面积=(上底+下底)×高÷2。",
+          "question": "梯形面积公式怎么来的？为什么是（上底+下底）×高÷2？"
+        },
+        "diagnosis": {
+          "bigIdea": "把不会算的梯形，拼成会算的平行四边形，面积就出来了。",
+          "whyHard": "孩子记住了公式，却不知道「上底+下底」和「÷2」分别对应拼图里的哪一部分。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "以为「上底+下底」就是梯形的一条边",
+              "why": "把两个底相加当成一条线段，没意识到这是拼成平行四边形后的底边。"
+            },
+            {
+              "id": "m2",
+              "text": "以为÷2是因为梯形比平行四边形小一半，随便除以2",
+              "why": "没看到两个完全一样的梯形正好拼成一个平行四边形，所以一个梯形是它的一半。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "梯形面积 =（上底 + 下底）× 高 ÷ 2。因为两个完全一样的梯形能拼成一个平行四边形，平行四边形的底是（上底+下底），高就是梯形的高，面积是（上底+下底）×高；一个梯形是它的一半，所以再除以2。",
+          "steps": [
+            {
+              "title": "第 1 步：找一个会算的图形",
+              "body": "梯形面积不好直接算，但平行四边形面积会算：底 × 高。想办法把梯形变成平行四边形。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：两个一样的梯形拼一拼",
+              "body": "拿两个完全一样的梯形，把其中一个倒过来，沿着腰拼在一起，正好拼成一个平行四边形。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：看平行四边形的底和高",
+              "body": "拼成的平行四边形，底边 = 梯形的上底 + 下底；高 = 梯形的高。所以平行四边形面积 =（上底+下底）× 高。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：除以 2",
+              "body": "这个平行四边形由两个完全一样的梯形组成，一个梯形的面积就是它的一半：梯形面积 =（上底+下底）× 高 ÷ 2。",
+              "formula": ""
+            },
+            {
+              "title": "第 5 步：代入验证",
+              "body": "例如上底3cm、下底5cm、高4cm：平行四边形面积=(3+5)×4=32cm²，梯形面积=32÷2=16cm²。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "a",
+              "label": "上底 a",
+              "value": 3,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "unit": "cm"
+            },
+            {
+              "id": "b",
+              "label": "下底 b",
+              "value": 5,
+              "min": 1,
+              "max": 8,
+              "step": 1,
+              "unit": "cm"
+            },
+            {
+              "id": "h",
+              "label": "高 h",
+              "value": 4,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "unit": "cm"
+            },
+            {
+              "id": "off",
+              "label": "倾斜程度",
+              "value": 1,
+              "min": 0,
+              "max": 3,
+              "step": 1,
+              "unit": ""
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "拖动滑块，让两个梯形拼成一个平行四边形，看看拼成后的底边和原来的上底、下底有什么关系？",
+          "followups": [
+            "为什么拼成的平行四边形底边是上底加下底？",
+            "如果只用一个梯形，面积为什么要除以2？",
+            "把高变大，梯形面积会怎么变？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "两个完全一样的梯形拼成一个平行四边形，这个平行四边形的底是（ ）。",
+            "options": [
+              "梯形的上底",
+              "梯形的下底",
+              "梯形的上底+下底",
+              "梯形的高"
+            ],
+            "answer": "梯形的上底+下底",
+            "explain": "拼的时候上底和下底接在一起，成为平行四边形的一条底边。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "梯形面积公式里为什么要「÷2」？",
+            "options": [
+              "因为梯形比平行四边形小",
+              "因为两个完全一样的梯形才拼成一个平行四边形，一个梯形是它的一半",
+              "因为高要除以2",
+              "因为上底和下底要平均"
+            ],
+            "answer": "因为两个完全一样的梯形才拼成一个平行四边形，一个梯形是它的一半",
+            "explain": "平行四边形由两个一样的梯形组成，所以一个梯形面积是平行四边形面积的一半。",
+            "misconception": "m2"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "geometry",
+            "title": "两个一样的梯形拼成平行四边形",
+            "caption": "拖动滑块改变上底、下底和高，看拼成的平行四边形底边怎么变",
+            "config": {
+              "points": [
+                {
+                  "id": "A",
+                  "x": 0,
+                  "y": 0
+                },
+                {
+                  "id": "B",
+                  "x": "a",
+                  "y": 0
+                },
+                {
+                  "id": "C",
+                  "x": "a+off",
+                  "y": "h"
+                },
+                {
+                  "id": "D",
+                  "x": "off",
+                  "y": "h"
+                },
+                {
+                  "id": "E",
+                  "x": "a+b",
+                  "y": 0
+                },
+                {
+                  "id": "F",
+                  "x": "a+b+off",
+                  "y": "h"
+                }
+              ],
+              "polygons": [
+                {
+                  "points": [
+                    "A",
+                    "B",
+                    "C",
+                    "D"
+                  ],
+                  "fill": "primary",
+                  "stroke": "ink",
+                  "showSides": true,
+                  "showArea": true
+                },
+                {
+                  "points": [
+                    "B",
+                    "E",
+                    "F",
+                    "C"
+                  ],
+                  "fill": "accent",
+                  "stroke": "ink",
+                  "showSides": true,
+                  "showArea": true
+                }
+              ],
+              "segments": [
+                {
+                  "from": "D",
+                  "to": "C",
+                  "label": "上底 a",
+                  "color": "primary"
+                },
+                {
+                  "from": "A",
+                  "to": "B",
+                  "label": "下底 b",
+                  "color": "primary"
+                },
+                {
+                  "from": "B",
+                  "to": "E",
+                  "label": "下底 b",
+                  "color": "accent"
+                },
+                {
+                  "from": "C",
+                  "to": "F",
+                  "label": "上底 a",
+                  "color": "accent"
+                },
+                {
+                  "from": "D",
+                  "to": "A",
+                  "label": "高 h",
+                  "dash": true,
+                  "color": "ink"
+                }
+              ]
+            },
+            "controls": [
+              {
+                "id": "a",
+                "label": "上底 a",
+                "min": 1,
+                "max": 6,
+                "step": 1,
+                "value": 3,
+                "unit": "cm"
+              },
+              {
+                "id": "b",
+                "label": "下底 b",
+                "min": 1,
+                "max": 8,
+                "step": 1,
+                "value": 5,
+                "unit": "cm"
+              },
+              {
+                "id": "h",
+                "label": "高 h",
+                "min": 1,
+                "max": 6,
+                "step": 1,
+                "value": 4,
+                "unit": "cm"
+              },
+              {
+                "id": "off",
+                "label": "倾斜程度",
+                "min": 0,
+                "max": 3,
+                "step": 1,
+                "value": 1,
+                "unit": ""
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "拼成的平行四边形底边",
+                "expr": "a+b",
+                "unit": "cm",
+                "accent": true
+              },
+              {
+                "label": "平行四边形面积",
+                "expr": "(a+b)*h",
+                "unit": "cm²"
+              },
+              {
+                "label": "一个梯形面积",
+                "expr": "(a+b)*h/2",
+                "unit": "cm²",
+                "accent": true
+              }
+            ],
+            "notes": [
+              "两个梯形完全一样，只是把其中一个倒过来拼上去。",
+              "平行四边形的底边正好是上底+下底，高还是原来的高。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：geometry 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 3 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 6453,
+          "total": 6453
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "quadratic",
+      "question": "二次函数 y=ax²+bx+c 里，a、b、c 分别怎样影响抛物线？",
+      "title": "a、b、c 三只手，怎样捏出抛物线",
+      "subject": "初中数学 · 二次函数 y=ax²+bx+c 的系数作用",
+      "summary": "a 管开口方向和胖瘦，b 和 a 一起管对称轴位置，c 管与 y 轴的交点。",
+      "spec": {
+        "meta": {
+          "title": "a、b、c 三只手，怎样捏出抛物线",
+          "domain": "math",
+          "subject": "初中数学 · 二次函数 y=ax²+bx+c 的系数作用",
+          "summary": "a 管开口方向和胖瘦，b 和 a 一起管对称轴位置，c 管与 y 轴的交点。",
+          "question": "二次函数 y=ax²+bx+c 中，a、b、c 分别怎样影响抛物线？"
+        },
+        "diagnosis": {
+          "bigIdea": "把抛物线看成 y=ax² 的“变形”：a 决定形状与朝向，b 让顶点左右平移，c 让整条曲线上下平移。",
+          "whyHard": "初学者容易把 b 单独看成“左右平移量”，忽略对称轴是 -b/(2a)，所以 b 的作用离不开 a；也常把 c 误当成顶点纵坐标。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "b 越大，抛物线就越往右移",
+              "why": "对称轴是 -b/(2a)，方向还取决于 a 的正负，b 单独不能决定左右。"
+            },
+            {
+              "id": "m2",
+              "text": "c 就是顶点的纵坐标",
+              "why": "c 只是 x=0 时的函数值，即与 y 轴交点；顶点纵坐标是 (4ac-b²)/(4a)。"
+            },
+            {
+              "id": "m3",
+              "text": "a 只决定开口方向，不影响胖瘦",
+              "why": "|a| 越大开口越窄，|a| 越小开口越宽。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "a 决定开口方向（a>0 向上，a<0 向下）和开口宽窄（|a| 越大越窄）；b 与 a 共同决定对称轴 x=-b/(2a)（a、b 同号时对称轴在 y 轴左侧，异号时在右侧）；c 决定抛物线与 y 轴的交点 (0,c)，即把图像上下平移。",
+          "steps": [
+            {
+              "title": "第 1 步：a 管开口",
+              "body": "a>0 时开口向上，a<0 时开口向下；|a| 越大，抛物线越“瘦”，|a| 越小越“胖”。a 还决定开口的陡缓。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：b 和 a 一起管对称轴",
+              "body": "配方得 y=a(x+b/(2a))²+(4ac-b²)/(4a)，所以对称轴是 x=-b/(2a)。b 单独不能决定左右：a>0 时 b>0 对称轴在左，b<0 在右；a<0 时正好相反。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：c 管与 y 轴的交点",
+              "body": "令 x=0，得 y=c，所以抛物线一定过 (0,c)。c 变大，整条曲线向上平移；c 变小则向下平移。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：顶点坐标",
+              "body": "顶点是 (-b/(2a), (4ac-b²)/(4a))。注意顶点纵坐标不是 c，c 只是 x=0 时的函数值。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "a",
+              "label": "a（开口方向与胖瘦）",
+              "value": 1,
+              "min": -2,
+              "max": 2,
+              "step": 0.25,
+              "unit": ""
+            },
+            {
+              "id": "b",
+              "label": "b（配合 a 移动对称轴）",
+              "value": 0,
+              "min": -4,
+              "max": 4,
+              "step": 0.5,
+              "unit": ""
+            },
+            {
+              "id": "c",
+              "label": "c（上下平移）",
+              "value": 0,
+              "min": -5,
+              "max": 5,
+              "step": 0.5,
+              "unit": ""
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先把 a 固定在 1，只拖 b，看看对称轴往哪边跑？再只拖 c，曲线怎么动？",
+          "followups": [
+            "如果 a 变成 -1，b 不变，对称轴会跑到哪边？",
+            "c 变大时，顶点也跟着上移吗？为什么？",
+            "|a| 从 1 变成 2，开口变胖还是变瘦？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "二次函数 y=-2x²+4x+1 的开口方向和对称轴分别是？",
+            "options": [
+              "向上，x=1",
+              "向下，x=1",
+              "向下，x=-1",
+              "向上，x=-1"
+            ],
+            "answer": "向下，x=1",
+            "explain": "a=-2<0 开口向下；对称轴 x=-b/(2a)=-4/(2×(-2))=1。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "抛物线 y=x²-3x+5 与 y 轴的交点是？",
+            "options": [
+              "(0,5)",
+              "(0,-3)",
+              "(5,0)",
+              "(0,0)"
+            ],
+            "answer": "(0,5)",
+            "explain": "令 x=0，y=c=5，交点为 (0,5)。",
+            "misconception": "m2"
+          },
+          {
+            "id": "q3",
+            "type": "mcq",
+            "prompt": "比较 y=3x² 与 y=0.5x²，哪条抛物线开口更窄？",
+            "options": [
+              "y=3x²",
+              "y=0.5x²",
+              "一样宽",
+              "无法比较"
+            ],
+            "answer": "y=3x²",
+            "explain": "|a| 越大开口越窄，3>0.5，所以 y=3x² 更窄。",
+            "misconception": "m3"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "coordinate_plane",
+            "title": "拖动 a、b、c，看抛物线怎么变",
+            "caption": "虚线是对称轴，圆点是顶点，蓝点是它与 y 轴的交点 (0, c)",
+            "config": {
+              "xRange": [
+                -6,
+                6
+              ],
+              "yRange": [
+                -8,
+                8
+              ],
+              "curves": [
+                {
+                  "expr": "a*x^2+b*x+c",
+                  "domain": [
+                    -6,
+                    6
+                  ],
+                  "label": "y=ax²+bx+c",
+                  "color": "blue"
+                }
+              ],
+              "segments": [
+                {
+                  "from": [
+                    "xv",
+                    "-8"
+                  ],
+                  "to": [
+                    "xv",
+                    "8"
+                  ],
+                  "label": "对称轴 x=-b/2a",
+                  "color": "accent",
+                  "dash": true
+                }
+              ],
+              "points": [
+                {
+                  "x": "xv",
+                  "y": "yv",
+                  "label": "顶点",
+                  "color": "accent"
+                },
+                {
+                  "x": "0",
+                  "y": "c",
+                  "label": "(0,c)",
+                  "color": "primary"
+                }
+              ]
+            },
+            "controls": [
+              {
+                "id": "a",
+                "label": "a（开口方向与胖瘦）",
+                "min": -2,
+                "max": 2,
+                "step": 0.25,
+                "value": 1,
+                "unit": ""
+              },
+              {
+                "id": "b",
+                "label": "b（配合 a 移动对称轴）",
+                "min": -4,
+                "max": 4,
+                "step": 0.5,
+                "value": 0,
+                "unit": ""
+              },
+              {
+                "id": "c",
+                "label": "c（上下平移）",
+                "min": -5,
+                "max": 5,
+                "step": 0.5,
+                "value": 0,
+                "unit": ""
+              }
+            ],
+            "derived": {
+              "xv": "-b/(2*a)",
+              "yv": "a*xv^2+b*xv+c"
+            },
+            "readouts": [
+              {
+                "label": "开口方向",
+                "expr": "a",
+                "digits": 2
+              },
+              {
+                "label": "对称轴 x",
+                "expr": "xv",
+                "digits": 2,
+                "accent": true
+              },
+              {
+                "label": "顶点纵坐标",
+                "expr": "yv",
+                "digits": 2
+              },
+              {
+                "label": "与 y 轴交点",
+                "expr": "c",
+                "digits": 2
+              }
+            ],
+            "notes": [
+              "先把 a 固定，只拖 b，看对称轴往哪边跑；再只拖 c，看整条曲线怎么上下走。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：coordinate_plane 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 3 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 17533,
+          "total": 17533
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "photosynthesis",
+      "question": "光合作用是怎样把光能变成糖里的能量的？",
+      "title": "叶子里的“太阳能工厂”：光能怎样变成糖里的能量",
+      "subject": "初中生物 · 光合作用与能量转化",
+      "summary": "光能先被叶绿体里的色素抓住，再通过光反应把能量存进ATP和NADPH，最后在暗反应里把CO₂拼成葡萄糖，能量就锁进糖的化学键里了。",
+      "spec": {
+        "meta": {
+          "title": "叶子里的“太阳能工厂”：光能怎样变成糖里的能量",
+          "domain": "biology",
+          "subject": "初中生物 · 光合作用与能量转化",
+          "summary": "光能先被叶绿体里的色素抓住，再通过光反应把能量存进ATP和NADPH，最后在暗反应里把CO₂拼成葡萄糖，能量就锁进糖的化学键里了。",
+          "question": "光合作用是怎样把光能变成糖里的能量的？"
+        },
+        "diagnosis": {
+          "bigIdea": "能量不会凭空消失，只会换一种“存法”：光能→ATP/NADPH里的活跃化学能→葡萄糖化学键里的稳定化学能。",
+          "whyHard": "孩子容易把“光合作用”当成一个笼统的“叶子晒太阳就长糖”，看不到中间必须经过“光反应”和“暗反应”两段接力，也分不清光能到底被谁抓住、存到了哪里。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "光能直接被“贴”到糖分子上，中间不需要别的物质搬运。",
+              "why": "把能量转化想成一步到位，忽略了ATP和NADPH这两个“能量搬运工”。"
+            },
+            {
+              "id": "m2",
+              "text": "暗反应不需要光，所以和光反应完全无关。",
+              "why": "只记住了“暗”字，没意识到暗反应必须靠光反应提供的ATP和NADPH才能进行。"
+            },
+            {
+              "id": "m3",
+              "text": "光合作用只在白天进行，晚上叶子就完全不进行任何反应。",
+              "why": "混淆了“光反应必须有光”和“整个光合作用”的进行条件。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "光能先被叶绿体中的色素吸收，在光反应中转化为ATP和NADPH里的活跃化学能；随后暗反应利用这些能量把CO₂还原成葡萄糖，能量最终储存在葡萄糖的化学键中。",
+          "steps": [
+            {
+              "title": "第 1 步：色素抓住光能",
+              "body": "叶绿体类囊体膜上的叶绿素等色素吸收光能，把光能转化为激发电子的能量，同时水被分解，释放氧气。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：光反应把能量存进“电池”",
+              "body": "光能推动电子传递，生成ATP和NADPH。此时光能已经变成活跃的化学能，暂时储存在这两种物质里。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：暗反应用能量组装糖",
+              "body": "在叶绿体基质中，CO₂被固定成三碳化合物，再利用ATP和NADPH提供的能量和氢，被还原成葡萄糖等有机物。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：能量锁进化学键",
+              "body": "葡萄糖分子中的化学键储存了稳定的化学能。细胞呼吸时，这些能量又可以被释放出来供生命活动使用。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": []
+        },
+        "tutor": {
+          "opening": "如果叶子是一座工厂，你觉得“太阳能”是先被谁抓住的？点开流程图看看两段接力怎么配合。",
+          "followups": [
+            "光反应产生的ATP和NADPH，如果不给暗反应用，会怎样？",
+            "为什么说暗反应“暗”却离不开光？",
+            "葡萄糖里的能量，后来在细胞里又是怎么被放出来的？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "光合作用中，光能最先被转化成哪种形式的能量？",
+            "options": [
+              "葡萄糖中的化学能",
+              "ATP和NADPH中的活跃化学能",
+              "热能",
+              "电能"
+            ],
+            "answer": "ATP和NADPH中的活跃化学能",
+            "explain": "光反应先把光能转成ATP和NADPH里的活跃化学能，暗反应再用它们合成葡萄糖。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "暗反应进行时，必须依赖光反应提供的什么？",
+            "options": [
+              "氧气和水",
+              "ATP和NADPH",
+              "叶绿素",
+              "二氧化碳"
+            ],
+            "answer": "ATP和NADPH",
+            "explain": "暗反应需要ATP供能、NADPH供氢和能量，才能把CO₂还原成糖。",
+            "misconception": "m2"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "cycle_flow",
+            "title": "光能变糖能的两段接力",
+            "caption": "光反应先“充电”，暗反应再“组装”，能量一步步存进糖里",
+            "config": {
+              "steps": [
+                {
+                  "title": "① 光能被抓住",
+                  "detail": "叶绿体类囊体膜上的色素吸收光能，把水分解，释放氧气"
+                },
+                {
+                  "title": "② 光反应“充电”",
+                  "detail": "光能转成ATP和NADPH里的活跃化学能，像给电池充满电"
+                },
+                {
+                  "title": "③ 暗反应“组装”",
+                  "detail": "用ATP和NADPH的能量，把CO₂固定并还原成葡萄糖"
+                },
+                {
+                  "title": "④ 能量锁进糖里",
+                  "detail": "葡萄糖的化学键中储存稳定化学能，供细胞呼吸时再释放"
+                }
+              ]
+            },
+            "controls": [],
+            "derived": {},
+            "readouts": [],
+            "notes": [
+              "注意：暗反应虽然叫“暗”，但它离不开光反应送来的ATP和NADPH。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：cycle_flow 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "讲解步骤完整，无非法输入项",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 14211,
+          "total": 14211
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "presentperfect",
+      "question": "英语里现在完成时和一般过去时怎么区分？比如 I have lost my key 和 I lost my key。",
+      "title": "钥匙丢了：have lost 和 lost 差在哪",
+      "subject": "初中英语 · 现在完成时与一般过去时",
+      "summary": "用「现在有没有影响」区分 have lost 和 lost，而不是看有没有时间词。",
+      "spec": {
+        "meta": {
+          "title": "钥匙丢了：have lost 和 lost 差在哪",
+          "domain": "english",
+          "subject": "初中英语 · 现在完成时与一般过去时",
+          "summary": "用「现在有没有影响」区分 have lost 和 lost，而不是看有没有时间词。",
+          "question": "英语里现在完成时和一般过去时怎么区分？比如 I have lost my key 和 I lost my key。"
+        },
+        "diagnosis": {
+          "bigIdea": "一般过去时只讲「过去发生的事」，现在完成时讲「过去发生、现在还有影响的事」。",
+          "whyHard": "中文里「我丢了钥匙」不区分这两种视角，学生容易只凭「有没有 yesterday」来判断，忽略说话人想强调的重点。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "看到 yesterday、last week 才用一般过去时，没有时间词就用现在完成时。",
+              "why": "把时间词当唯一标准，忽略了「现在是否相关」这个核心。"
+            },
+            {
+              "id": "m2",
+              "text": "I have lost my key 和 I lost my key 意思完全一样，可以随便换。",
+              "why": "中文翻译相同，但英语里前者强调「现在钥匙还没找到」，后者只陈述过去发生的事。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "I have lost my key 强调「现在钥匙还没找到，所以进不了门」；I lost my key 只陈述「过去丢了钥匙」这件事，不强调现在的结果。",
+          "steps": [
+            {
+              "title": "第 1 步：看一般过去时",
+              "body": "I lost my key 用过去式 lost，只说明丢钥匙发生在过去，常和 yesterday、last week 等时间词连用，不关心现在找到没有。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：看现在完成时",
+              "body": "I have lost my key 用 have + 过去分词 lost，表示过去丢钥匙这件事对现在有影响：现在钥匙还没找到，所以可能进不了门。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：抓判断关键",
+              "body": "问自己：说话人是在讲「过去那件事」，还是在讲「现在的结果」？讲过去用一般过去时，讲现在结果用现在完成时。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：看常见搭配",
+              "body": "一般过去时常与 yesterday、last week、in 2020 连用；现在完成时常与 already、just、yet、ever、never 连用。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": []
+        },
+        "tutor": {
+          "opening": "如果我说 I have lost my key，你觉得我现在能进门吗？换成 I lost my key 呢？",
+          "followups": [
+            "为什么 I lost my key yesterday 不能说成 I have lost my key yesterday？",
+            "「我已经写完作业了」用英语怎么说？为什么？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "a1",
+            "type": "mcq",
+            "prompt": "— Why can't you open the door? — Because I ______ my key.",
+            "options": [
+              "lost",
+              "have lost",
+              "lose",
+              "am losing"
+            ],
+            "answer": "have lost",
+            "explain": "现在进不了门是现在的结果，所以用现在完成时 have lost。",
+            "misconception": "m2"
+          },
+          {
+            "id": "a2",
+            "type": "mcq",
+            "prompt": "I ______ my key last week, but I found it yesterday.",
+            "options": [
+              "have lost",
+              "lost",
+              "lose",
+              "am losing"
+            ],
+            "answer": "lost",
+            "explain": "有 last week 这个明确的过去时间，且只讲过去发生的事，用一般过去时 lost。",
+            "misconception": "m1"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "comparison",
+            "title": "两种时态，两种视角",
+            "caption": "同一件事，说话人关注的时间点不同",
+            "config": {
+              "columns": [
+                {
+                  "title": "一般过去时",
+                  "subtitle": "I lost my key",
+                  "items": [
+                    "只讲过去发生的事",
+                    "常和 yesterday、last week 连用",
+                    "不强调现在的结果",
+                    "例：I lost my key yesterday."
+                  ],
+                  "tone": "blue"
+                },
+                {
+                  "title": "现在完成时",
+                  "subtitle": "I have lost my key",
+                  "items": [
+                    "过去发生，现在有影响",
+                    "常和 already、just、yet 连用",
+                    "强调现在的结果：钥匙还没找到",
+                    "例：I have lost my key, so I can't get in."
+                  ],
+                  "tone": "primary"
+                }
+              ],
+              "footer": "判断关键：说话人是在讲「过去那件事」，还是在讲「现在的结果」。"
+            },
+            "controls": [],
+            "derived": {},
+            "readouts": [],
+            "notes": [
+              "先看两句话的「现在结果」：have lost 暗示现在进不了门；lost 只说明过去丢了。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：comparison 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "讲解步骤完整，无非法输入项",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 8871,
+          "total": 8871
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "chart",
+      "question": "扇形统计图怎么画？每个扇形占多少怎么算？",
+      "title": "把圆切成披萨：扇形统计图怎么画",
+      "subject": "小学六年级数学 · 扇形统计图",
+      "summary": "先算每部分占整体的百分之几，再乘 360° 得到圆心角，最后按角度把圆切开。",
+      "spec": {
+        "meta": {
+          "title": "把圆切成披萨：扇形统计图怎么画",
+          "domain": "math",
+          "subject": "小学六年级数学 · 扇形统计图",
+          "summary": "先算每部分占整体的百分之几，再乘 360° 得到圆心角，最后按角度把圆切开。",
+          "question": "扇形统计图怎么画？每个扇形占多少怎么算？"
+        },
+        "diagnosis": {
+          "bigIdea": "扇形统计图把“部分占整体的几分之几”变成“圆心角占 360° 的几分之几”，比例不变，只是换了单位。",
+          "whyHard": "孩子容易把“数量”直接当角度，或者忘了先求总数；也常把百分比和圆心角混在一起，画出来扇形大小不对。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "有几本书就画几度",
+              "why": "把数量当成了角度，忽略了要先看它占整体的比例。"
+            },
+            {
+              "id": "m2",
+              "text": "百分比就是圆心角",
+              "why": "20% 不是 20°，而是 360° 的 20%，等于 72°。"
+            },
+            {
+              "id": "m3",
+              "text": "不用先算总数，直接拿每项除以 100",
+              "why": "扇形统计图的分母是“总数”，不是固定的 100。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "画扇形统计图分三步：①先求总数；②每部分占比 = 该部分数量 ÷ 总数，圆心角 = 占比 × 360°；③用量角器从圆心按各圆心角依次画出扇形并标上名称和百分比。以苹果10个、香蕉6个、橙子4个为例：总数20个，苹果占50%、圆心角180°；香蕉占30%、圆心角108°；橙子占20%、圆心角72°。",
+          "steps": [
+            {
+              "title": "第 1 步：先求总数",
+              "body": "总数 = 10 + 6 + 4 = 20（个）。扇形统计图的分母是总数，不是 100。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：算每部分占整体的百分之几",
+              "body": "苹果：10 ÷ 20 = 0.5 = 50%；香蕉：6 ÷ 20 = 0.3 = 30%；橙子：4 ÷ 20 = 0.2 = 20%。三者相加正好 100%。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：把百分比换成圆心角",
+              "body": "整个圆是 360°。苹果：360° × 50% = 180°；香蕉：360° × 30% = 108°；橙子：360° × 20% = 72°。验算：180° + 108° + 72° = 360°。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：动手画",
+              "body": "画一个圆，标出圆心。用量角器以圆心为顶点，先画一条半径作为起点，量出 180° 画出苹果扇形；再接着量 108° 画香蕉扇形；剩下的 72° 就是橙子扇形。每个扇形里写上名称和百分比（如“苹果 50%”）。",
+              "formula": ""
+            },
+            {
+              "title": "第 5 步：检查",
+              "body": "看三个扇形合起来是不是正好一个整圆，百分比加起来是不是 100%，圆心角加起来是不是 360°。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "a",
+              "label": "苹果数量",
+              "value": 10,
+              "min": 0,
+              "max": 20,
+              "step": 1,
+              "unit": "个"
+            },
+            {
+              "id": "b",
+              "label": "香蕉数量",
+              "value": 6,
+              "min": 0,
+              "max": 20,
+              "step": 1,
+              "unit": "个"
+            },
+            {
+              "id": "c",
+              "label": "橙子数量",
+              "value": 4,
+              "min": 0,
+              "max": 20,
+              "step": 1,
+              "unit": "个"
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先拖动“苹果数量”的滑块，看看扇形和圆心角怎么变——你发现圆心角和数量之间是什么关系？",
+          "followups": [
+            "如果苹果有 10 个、香蕉 6 个、橙子 4 个，苹果的圆心角是多少度？",
+            "为什么三个圆心角加起来一定是 360°？",
+            "如果总数变成 40 个，苹果还是 10 个，苹果的扇形会变大还是变小？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "某班 40 人，喜欢足球的有 10 人。在扇形统计图中，足球对应的圆心角是多少度？",
+            "options": [
+              "10°",
+              "40°",
+              "90°",
+              "100°"
+            ],
+            "answer": "90°",
+            "explain": "10 ÷ 40 = 25%，360° × 25% = 90°。",
+            "misconception": "m2"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "扇形统计图中，某部分圆心角是 72°，它占总数的百分之几？",
+            "options": [
+              "72%",
+              "20%",
+              "36%",
+              "7.2%"
+            ],
+            "answer": "20%",
+            "explain": "72° ÷ 360° = 0.2 = 20%。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q3",
+            "type": "mcq",
+            "prompt": "画扇形统计图时，第一步应该做什么？",
+            "options": [
+              "直接用量角器画角度",
+              "先求出各部分的总数",
+              "先写百分比",
+              "先画一个正方形"
+            ],
+            "answer": "先求出各部分的总数",
+            "explain": "没有总数就算不出每部分占整体的比例，也就无法确定圆心角。",
+            "misconception": "m3"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "chart",
+            "title": "三种水果的扇形统计图",
+            "caption": "拖动数量，看每个扇形占多少、圆心角多大",
+            "config": {
+              "type": "pie",
+              "labels": [
+                "苹果",
+                "香蕉",
+                "橙子"
+              ],
+              "values": [
+                "a",
+                "b",
+                "c"
+              ],
+              "unit": "个"
+            },
+            "controls": [
+              {
+                "id": "a",
+                "label": "苹果数量",
+                "min": 0,
+                "max": 20,
+                "step": 1,
+                "value": 10,
+                "unit": "个"
+              },
+              {
+                "id": "b",
+                "label": "香蕉数量",
+                "min": 0,
+                "max": 20,
+                "step": 1,
+                "value": 6,
+                "unit": "个"
+              },
+              {
+                "id": "c",
+                "label": "橙子数量",
+                "min": 0,
+                "max": 20,
+                "step": 1,
+                "value": 4,
+                "unit": "个"
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "总数",
+                "expr": "a+b+c",
+                "unit": "个",
+                "digits": 0
+              },
+              {
+                "label": "苹果占比",
+                "expr": "a/(a+b+c)*100",
+                "unit": "%",
+                "digits": 1,
+                "accent": true
+              },
+              {
+                "label": "苹果圆心角",
+                "expr": "a/(a+b+c)*360",
+                "unit": "°",
+                "digits": 1,
+                "accent": true
+              },
+              {
+                "label": "香蕉圆心角",
+                "expr": "b/(a+b+c)*360",
+                "unit": "°",
+                "digits": 1
+              },
+              {
+                "label": "橙子圆心角",
+                "expr": "c/(a+b+c)*360",
+                "unit": "°",
+                "digits": 1
+              }
+            ],
+            "notes": [
+              "三个圆心角加起来永远是 360°，可以自己验算。",
+              "把某个数量拖到 0，看它对应的扇形消失。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：chart 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 1 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 16263,
+          "total": 16263
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "particles",
+      "question": "化学方程式怎么配平？用微观粒子看看反应前后原子数。",
+      "title": "配平不是改原子，是让两边原子数相等",
+      "subject": "初中化学 · 化学方程式的配平",
+      "summary": "用微观粒子模型看清：配平只能改化学式前面的系数，让反应前后每种原子的个数相等。",
+      "spec": {
+        "meta": {
+          "title": "配平不是改原子，是让两边原子数相等",
+          "domain": "chemistry",
+          "subject": "初中化学 · 化学方程式的配平",
+          "summary": "用微观粒子模型看清：配平只能改化学式前面的系数，让反应前后每种原子的个数相等。",
+          "question": "化学方程式怎么配平？用微观粒子看看反应前后原子数。"
+        },
+        "diagnosis": {
+          "bigIdea": "配平的本质是“原子守恒”：反应前后每种原子的总数必须相等，而改变系数就是改变分子的个数。",
+          "whyHard": "初学者容易把系数当成“改分子里的原子数”，或者只盯着一个元素配平，忘了其他元素也要同时相等。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "配平时可以改化学式右下角的数字，比如把 H₂O 改成 H₂O₂",
+              "why": "把“分子个数”和“分子构成”混为一谈，不知道改下标就变成了另一种物质。"
+            },
+            {
+              "id": "m2",
+              "text": "只要反应物和生成物各有一个分子就行，不用管原子总数",
+              "why": "没有建立“原子在反应中只是重新组合、不会凭空增减”的微观图像。"
+            },
+            {
+              "id": "m3",
+              "text": "配平后两边分子数必须相等",
+              "why": "把“原子数相等”误当成“分子数相等”，忽略了不同分子含原子数不同。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "氢气燃烧的化学方程式配平为：2H₂ + O₂ = 2H₂O。即 H₂ 系数为 2，O₂ 系数为 1，H₂O 系数为 2。",
+          "steps": [
+            {
+              "title": "第 1 步：写出反应物和生成物",
+              "body": "氢气燃烧：H₂ + O₂ → H₂O。先写出正确的化学式，注意 H₂O 中 H 是 2 个、O 是 1 个。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：数一数两边原子",
+              "body": "左边：H 有 2 个，O 有 2 个；右边：H 有 2 个，O 有 1 个。O 原子数不相等，需要配平。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：先配 O 原子",
+              "body": "右边 H₂O 中每个分子只有 1 个 O，左边 O₂ 有 2 个 O，所以右边需要 2 个 H₂O：H₂ + O₂ → 2H₂O。此时右边 H 变成 4 个。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：再配 H 原子",
+              "body": "右边有 4 个 H，左边每个 H₂ 有 2 个 H，所以左边需要 2 个 H₂：2H₂ + O₂ → 2H₂O。",
+              "formula": ""
+            },
+            {
+              "title": "第 5 步：检查两边原子总数",
+              "body": "左边：H = 2×2 = 4，O = 2；右边：H = 2×2 = 4，O = 2×1 = 2。两边 H、O 原子数都相等，配平完成。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "a",
+              "label": "H₂ 的系数",
+              "value": 1,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "b",
+              "label": "O₂ 的系数",
+              "value": 1,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "c",
+              "label": "H₂O 的系数",
+              "value": 1,
+              "min": 1,
+              "max": 6,
+              "step": 1,
+              "unit": ""
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先把三个系数都调成 1，看看哪边原子数对不上？然后试着只动系数，让两边相等。",
+          "followups": [
+            "为什么不能把 H₂O 改成 H₂O₂ 来配平？",
+            "如果先把 H 配平，O 会不会又不对了？",
+            "配平后两边分子数相等吗？为什么？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "配平 2H₂ + O₂ = 2H₂O 后，反应前后原子总数分别是多少？",
+            "options": [
+              "反应前 6 个，反应后 6 个",
+              "反应前 4 个，反应后 4 个",
+              "反应前 6 个，反应后 4 个",
+              "反应前 4 个，反应后 6 个"
+            ],
+            "answer": "反应前 6 个，反应后 6 个",
+            "explain": "反应前：2H₂ 有 4 个 H，O₂ 有 2 个 O，共 6 个原子；反应后：2H₂O 有 4 个 H 和 2 个 O，共 6 个原子。原子总数守恒。",
+            "misconception": "m2"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "配平化学方程式时，下列做法正确的是？",
+            "options": [
+              "改化学式右下角的数字",
+              "改化学式前面的系数",
+              "同时改系数和下标",
+              "删掉不想要的原子"
+            ],
+            "answer": "改化学式前面的系数",
+            "explain": "配平只能改化学式前面的系数，表示分子个数；改下标会变成另一种物质。",
+            "misconception": "m1"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "particles",
+            "title": "氢气燃烧：反应前后原子数对照",
+            "caption": "拖动系数，看两边 H、O 原子总数是否相等",
+            "config": {
+              "rows": [
+                {
+                  "label": "反应前",
+                  "molecules": [
+                    {
+                      "name": "H₂",
+                      "atoms": [
+                        {
+                          "el": "H",
+                          "count": "2*a"
+                        }
+                      ]
+                    },
+                    {
+                      "name": "O₂",
+                      "atoms": [
+                        {
+                          "el": "O",
+                          "count": "2*b"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "label": "反应后",
+                  "molecules": [
+                    {
+                      "name": "H₂O",
+                      "atoms": [
+                        {
+                          "el": "H",
+                          "count": "2*c"
+                        },
+                        {
+                          "el": "O",
+                          "count": "c"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            "controls": [
+              {
+                "id": "a",
+                "label": "H₂ 的系数",
+                "min": 1,
+                "max": 6,
+                "step": 1,
+                "value": 1,
+                "unit": ""
+              },
+              {
+                "id": "b",
+                "label": "O₂ 的系数",
+                "min": 1,
+                "max": 6,
+                "step": 1,
+                "value": 1,
+                "unit": ""
+              },
+              {
+                "id": "c",
+                "label": "H₂O 的系数",
+                "min": 1,
+                "max": 6,
+                "step": 1,
+                "value": 1,
+                "unit": ""
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "反应前 H 原子数",
+                "expr": "2*a",
+                "unit": "个"
+              },
+              {
+                "label": "反应后 H 原子数",
+                "expr": "2*c",
+                "unit": "个"
+              },
+              {
+                "label": "反应前 O 原子数",
+                "expr": "2*b",
+                "unit": "个"
+              },
+              {
+                "label": "反应后 O 原子数",
+                "expr": "c",
+                "unit": "个"
+              }
+            ],
+            "notes": [
+              "先让 H 原子数相等，再让 O 原子数相等。",
+              "系数只能写在化学式前面，不能改右下角的下标。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：particles 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 3 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 7587,
+          "total": 7587
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "forces",
+      "question": "一个木块浮在水面上，它受到哪些力？请画出受力分析图。",
+      "title": "木块漂在水上，它到底被谁托着？",
+      "subject": "初中物理 · 浮力与受力分析",
+      "summary": "找出漂浮木块受到的两个力，并画出大小相等、方向相反的受力分析图。",
+      "spec": {
+        "meta": {
+          "title": "木块漂在水上，它到底被谁托着？",
+          "domain": "physics",
+          "subject": "初中物理 · 浮力与受力分析",
+          "summary": "找出漂浮木块受到的两个力，并画出大小相等、方向相反的受力分析图。",
+          "question": "一个木块浮在水面上，它受到哪些力？请画出受力分析图。"
+        },
+        "diagnosis": {
+          "bigIdea": "漂浮时木块静止，受力平衡：向下的重力 G 与向上的浮力 F浮 大小相等、方向相反。",
+          "whyHard": "初学者容易只画重力，或把浮力画得比重力大，还会误以为木块“压着水”所以水只给支持力。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "木块浮着，所以浮力一定比重力大",
+              "why": "把“上浮过程”和“漂浮静止”混在一起，忽略了静止时二力平衡"
+            },
+            {
+              "id": "m2",
+              "text": "木块只受重力，浮力是水的事，不算木块受力",
+              "why": "没有把浮力当作水对木块施加的力来画"
+            },
+            {
+              "id": "m3",
+              "text": "木块还受到一个向下的“压力”或“推力”",
+              "why": "把木块排开水的反作用力误当成作用在木块上的第三个力"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "木块受到两个力：竖直向下的重力 G 和竖直向上的浮力 F浮。因为木块漂浮静止，二力平衡，所以 F浮 = G，两个力大小相等、方向相反，作用在同一直线上。",
+          "steps": [
+            {
+              "title": "第 1 步：先找施力物体",
+              "body": "木块受到地球吸引，所以有竖直向下的重力 G；木块浸在水中，水对它产生竖直向上的浮力 F浮。除此之外没有别的力。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：判断运动状态",
+              "body": "木块漂在水面上静止不动，处于平衡状态，所受合力为 0。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：列二力平衡",
+              "body": "竖直方向上只有 G 和 F浮 两个力，方向相反，因此 F浮 = G。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：画受力分析图",
+              "body": "在木块重心画一条竖直向下的箭头标 G，再画一条竖直向上的箭头标 F浮，两条箭头长度相等，表示大小相等。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "G",
+              "label": "木块重力 G",
+              "value": 6,
+              "min": 1,
+              "max": 10,
+              "step": 1,
+              "unit": "N"
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先别急着画，想一想：木块漂着不动，它被哪些东西“拉”或“托”？把你能想到的力都说出来。",
+          "followups": [
+            "如果木块重力变大，浮力会怎么变？为什么？",
+            "木块从水底松手后上浮的过程中，浮力和重力谁大？和漂浮时一样吗？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "木块漂浮在水面上静止，它受到的力是：",
+            "options": [
+              "只受重力",
+              "只受浮力",
+              "受重力和浮力，且大小相等",
+              "受重力和浮力，且浮力更大"
+            ],
+            "answer": "受重力和浮力，且大小相等",
+            "explain": "静止即平衡，竖直方向二力平衡，F浮 = G。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "画漂浮木块的受力分析图时，两条箭头应该：",
+            "options": [
+              "都向下",
+              "浮力箭头比重力长",
+              "重力箭头比浮力长",
+              "等长、方向相反、在同一直线上"
+            ],
+            "answer": "等长、方向相反、在同一直线上",
+            "explain": "二力平衡要求大小相等、方向相反、作用在同一直线上。",
+            "misconception": "m2"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "forces",
+            "title": "漂浮木块的受力分析",
+            "caption": "拖动滑块改变木块重力，看浮力怎样跟着变",
+            "config": {
+              "object": {
+                "label": "木块"
+              },
+              "forces": [
+                {
+                  "label": "重力 G",
+                  "value": "G",
+                  "angle": 270,
+                  "color": "blue"
+                },
+                {
+                  "label": "浮力 F浮",
+                  "value": "F",
+                  "angle": 90,
+                  "color": "green"
+                }
+              ]
+            },
+            "controls": [
+              {
+                "id": "G",
+                "label": "木块重力 G",
+                "min": 1,
+                "max": 10,
+                "step": 1,
+                "value": 6,
+                "unit": "N"
+              }
+            ],
+            "derived": {
+              "F": "G"
+            },
+            "readouts": [
+              {
+                "label": "重力 G",
+                "expr": "G",
+                "unit": "N",
+                "digits": 1
+              },
+              {
+                "label": "浮力 F浮",
+                "expr": "F",
+                "unit": "N",
+                "digits": 1,
+                "accent": true
+              },
+              {
+                "label": "合力",
+                "expr": "F-G",
+                "unit": "N",
+                "digits": 1
+              }
+            ],
+            "notes": [
+              "两条箭头始终一样长：漂浮静止时浮力等于重力。",
+              "把 G 调大，浮力也同步变大，但木块仍然平衡。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：forces 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 2 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 12901,
+          "total": 12901
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "placevalue",
+      "question": "23456 这个数里，每个数字分别表示多少？",
+      "title": "23456 里每个数字到底值多少",
+      "subject": "小学数学 · 数位与位值",
+      "summary": "同一个数字站在不同数位上，表示的大小完全不同。",
+      "spec": {
+        "meta": {
+          "title": "23456 里每个数字到底值多少",
+          "domain": "math",
+          "subject": "小学数学 · 数位与位值",
+          "summary": "同一个数字站在不同数位上，表示的大小完全不同。",
+          "question": "23456 这个数里，每个数字分别表示多少？"
+        },
+        "diagnosis": {
+          "bigIdea": "数位决定位值：数字本身不变，站的位置变了，它表示的大小就变了。",
+          "whyHard": "孩子容易把“数字是几”和“它表示多少”混为一谈，看到 2 就说 2，忘了它站在万位上。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "2 就表示 2，3 就表示 3",
+              "why": "只看了数字本身，没有看它所在的数位。"
+            },
+            {
+              "id": "m2",
+              "text": "5 在十位上，所以表示 5 个十，也就是 50",
+              "why": "把“5 个十”和“50”混着说，没分清计数单位和具体数值。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "2 表示 2 个万，即 20000；3 表示 3 个千，即 3000；4 表示 4 个百，即 400；5 表示 5 个十，即 50；6 表示 6 个一，即 6。合起来：20000+3000+400+50+6=23456。",
+          "steps": [
+            {
+              "title": "第 1 步：从右往左认数位",
+              "body": "个位、十位、百位、千位、万位，依次往左，每往左一位，计数单位就大 10 倍。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：给每个数字找位置",
+              "body": "23456 从右往左：6 在个位，5 在十位，4 在百位，3 在千位，2 在万位。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：数字 × 计数单位",
+              "body": "2×10000=20000，3×1000=3000，4×100=400，5×10=50，6×1=6。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：合起来验算",
+              "body": "20000+3000+400+50+6=23456，正好还原原来的数。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "d1",
+              "label": "万位上的数字",
+              "value": 2,
+              "min": 0,
+              "max": 9,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "d2",
+              "label": "千位上的数字",
+              "value": 3,
+              "min": 0,
+              "max": 9,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "d3",
+              "label": "百位上的数字",
+              "value": 4,
+              "min": 0,
+              "max": 9,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "d4",
+              "label": "十位上的数字",
+              "value": 5,
+              "min": 0,
+              "max": 9,
+              "step": 1,
+              "unit": ""
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "把万位上的 2 拖成 0，看看这个数变成了多少？",
+          "followups": [
+            "十位上的 5 表示 5 个十，那它表示多少呢？",
+            "如果 2 跑到个位上，它表示多少？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "23456 中，数字 4 表示多少？",
+            "options": [
+              "4",
+              "40",
+              "400",
+              "4000"
+            ],
+            "answer": "400",
+            "explain": "4 在百位上，表示 4 个百，即 400。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "23456 中，数字 3 在哪个数位上？",
+            "options": [
+              "万位",
+              "千位",
+              "百位",
+              "十位"
+            ],
+            "answer": "千位",
+            "explain": "从右往左数：个、十、百、千，3 在千位上。"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "place_value",
+            "title": "23456 的数位表",
+            "caption": "拖动每个数位上的数字，看它表示多少跟着变",
+            "config": {
+              "places": [
+                "万位",
+                "千位",
+                "百位",
+                "十位",
+                "个位"
+              ],
+              "digits": [
+                "2",
+                "3",
+                "4",
+                "5",
+                "6"
+              ]
+            },
+            "controls": [
+              {
+                "id": "d1",
+                "label": "万位上的数字",
+                "min": 0,
+                "max": 9,
+                "step": 1,
+                "value": 2,
+                "unit": ""
+              },
+              {
+                "id": "d2",
+                "label": "千位上的数字",
+                "min": 0,
+                "max": 9,
+                "step": 1,
+                "value": 3,
+                "unit": ""
+              },
+              {
+                "id": "d3",
+                "label": "百位上的数字",
+                "min": 0,
+                "max": 9,
+                "step": 1,
+                "value": 4,
+                "unit": ""
+              },
+              {
+                "id": "d4",
+                "label": "十位上的数字",
+                "min": 0,
+                "max": 9,
+                "step": 1,
+                "value": 5,
+                "unit": ""
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "万位表示",
+                "expr": "d1*10000",
+                "unit": "",
+                "digits": 0,
+                "accent": true
+              },
+              {
+                "label": "千位表示",
+                "expr": "d2*1000",
+                "unit": "",
+                "digits": 0
+              },
+              {
+                "label": "百位表示",
+                "expr": "d3*100",
+                "unit": "",
+                "digits": 0
+              },
+              {
+                "label": "十位表示",
+                "expr": "d4*10",
+                "unit": "",
+                "digits": 0
+              },
+              {
+                "label": "个位表示",
+                "expr": "6",
+                "unit": "",
+                "digits": 0
+              }
+            ],
+            "notes": [
+              "把万位上的 2 改成 0，整个数会小多少？"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：place_value 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 4 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 5493,
+          "total": 5493
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    },
+    {
+      "id": "vertical",
+      "question": "用竖式计算 35 + 27。",
+      "title": "35 + 27 的竖式：个位满十，向十位进一",
+      "subject": "小学数学 · 两位数进位加法竖式",
+      "summary": "用竖式算 35+27，理解个位 5+7=12 要写 2 进 1，十位 3+2+1=6。",
+      "spec": {
+        "meta": {
+          "title": "35 + 27 的竖式：个位满十，向十位进一",
+          "domain": "math",
+          "subject": "小学数学 · 两位数进位加法竖式",
+          "summary": "用竖式算 35+27，理解个位 5+7=12 要写 2 进 1，十位 3+2+1=6。",
+          "question": "用竖式计算 35 + 27。"
+        },
+        "diagnosis": {
+          "bigIdea": "竖式加法要相同数位对齐，从个位算起，个位满十就向十位进一。",
+          "whyHard": "孩子容易把进位忘掉，或把进位的 1 写在个位旁边，导致十位少加 1。",
+          "misconceptions": [
+            {
+              "id": "m1",
+              "text": "个位 5+7=12，直接把 12 写在个位下面",
+              "why": "没有理解一个数位只能写一个数字，满十要向十位进一。"
+            },
+            {
+              "id": "m2",
+              "text": "十位只算 3+2=5，忘记加进上来的 1",
+              "why": "进位是“借”给十位的，算十位时必须把它算进去。"
+            }
+          ]
+        },
+        "solution": {
+          "answer": "35 + 27 = 62",
+          "steps": [
+            {
+              "title": "第 1 步：相同数位对齐",
+              "body": "把 35 和 27 上下写，个位对个位、十位对十位：个位是 5 和 7，十位是 3 和 2。",
+              "formula": ""
+            },
+            {
+              "title": "第 2 步：先算个位",
+              "body": "5 + 7 = 12。个位只能写一个数字，所以个位写 2，满十的 1 向十位进一。",
+              "formula": ""
+            },
+            {
+              "title": "第 3 步：再算十位",
+              "body": "十位 3 + 2 = 5，再加上进上来的 1，5 + 1 = 6，十位写 6。",
+              "formula": ""
+            },
+            {
+              "title": "第 4 步：写出结果",
+              "body": "十位是 6，个位是 2，所以 35 + 27 = 62。",
+              "formula": ""
+            }
+          ]
+        },
+        "contract": {
+          "vars": [
+            {
+              "id": "a",
+              "label": "第一个数",
+              "value": 35,
+              "min": 10,
+              "max": 99,
+              "step": 1,
+              "unit": ""
+            },
+            {
+              "id": "b",
+              "label": "第二个数",
+              "value": 27,
+              "min": 10,
+              "max": 99,
+              "step": 1,
+              "unit": ""
+            }
+          ]
+        },
+        "tutor": {
+          "opening": "先把 35 和 27 上下对齐，从个位开始算——5 加 7 等于多少？够不够写在一个数位上？",
+          "followups": [
+            "个位满十了，那个 1 应该放到哪里去？",
+            "算十位的时候，为什么要多加上 1？",
+            "如果改成 35 + 24，个位还会进位吗？"
+          ]
+        },
+        "assessment": [
+          {
+            "id": "q1",
+            "type": "mcq",
+            "prompt": "用竖式计算 46 + 38，个位 6+8=14，个位应写几？",
+            "options": [
+              "4",
+              "1",
+              "14"
+            ],
+            "answer": "4",
+            "explain": "个位满十，个位写 4，向十位进 1。",
+            "misconception": "m1"
+          },
+          {
+            "id": "q2",
+            "type": "mcq",
+            "prompt": "46 + 38 的十位应写几？",
+            "options": [
+              "7",
+              "8",
+              "9"
+            ],
+            "answer": "8",
+            "explain": "十位 4+3=7，再加进上来的 1，得 8。",
+            "misconception": "m2"
+          }
+        ],
+        "experience": {
+          "kind": "visual",
+          "visual": {
+            "tool": "vertical",
+            "title": "竖式加法演示",
+            "caption": "拖动两个数，看个位满十时怎样进位",
+            "config": {
+              "op": "+",
+              "a": "35",
+              "b": "27"
+            },
+            "controls": [
+              {
+                "id": "a",
+                "label": "第一个数",
+                "min": 10,
+                "max": 99,
+                "step": 1,
+                "value": 35,
+                "unit": ""
+              },
+              {
+                "id": "b",
+                "label": "第二个数",
+                "min": 10,
+                "max": 99,
+                "step": 1,
+                "value": 27,
+                "unit": ""
+              }
+            ],
+            "derived": {},
+            "readouts": [
+              {
+                "label": "个位相加",
+                "expr": "(a-floor(a/10)*10)+(b-floor(b/10)*10)",
+                "unit": "",
+                "digits": 0
+              },
+              {
+                "label": "十位相加（含进位）",
+                "expr": "floor(a/10)+floor(b/10)+floor(((a-floor(a/10)*10)+(b-floor(b/10)*10))/10)",
+                "unit": "",
+                "digits": 0
+              },
+              {
+                "label": "结果",
+                "expr": "a+b",
+                "unit": "",
+                "digits": 0,
+                "accent": true
+              }
+            ],
+            "notes": [
+              "个位相加超过 9 时，竖式下方会标出进位的小 1。",
+              "把 b 调小到个位相加不满十，进位标记就消失了。"
+            ]
+          }
+        }
+      },
+      "verification": {
+        "status": "verified",
+        "checks": [
+          {
+            "desc": "结构校验通过：vertical 工具配置有效",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "可调变量 2 个，读数公式可计算",
+            "pass": true,
+            "detail": ""
+          },
+          {
+            "desc": "答案里的数字与读数/推导一致",
+            "pass": true,
+            "detail": ""
+          }
+        ],
+        "allChecksPass": true,
+        "repairRounds": 0,
+        "models": {
+          "architect": "deepseek/deepseek-v4.1-flash-1214"
+        },
+        "timings": {
+          "plan": 6329,
+          "total": 6329
+        },
+        "log": [],
+        "mode": "visual-toolkit"
+      }
+    }
+  ]
+}

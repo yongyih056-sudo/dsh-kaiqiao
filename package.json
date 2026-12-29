@@ -1,0 +1,53 @@
+{
+  "name": "dsh-kaiqiao",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "KaiQiao plugin for DSH: a native sidebar panel for interactive lessons, using DSH's own model service.",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "icon.svg",
+    "app"
+  ],
+  "scripts": {
+    "build:client": "node node_modules/tsdown/dist/run.mjs --config tsdown.config.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  },
+  "dependencies": {
+    "katex": "^0.19.4",
+    "mathjs": "^15.3.0"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.1",
+    "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2 <0.5.0"
+  },
+  "devDependencies": {
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tsdown": "^0.22.14"
+  }
+}

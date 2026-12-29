@@ -1,0 +1,36 @@
+{
+  "name": "kaiqiao",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "开窍 KaiQiao — 把看不懂的，变成看得懂、玩得动的。AI 驱动的动态学习系统",
+  "scripts": {
+    "start": "node server/index.mjs",
+    "dev": "concurrently -k \"node server/index.mjs\" \"vite --config web/vite.config.mjs\"",
+    "build": "vite build --config web/vite.config.mjs",
+    "test:contract": "node tests/contract.mjs",
+    "test:offline": "node tests/offline.mjs",
+    "test:bench": "node tests/bench.mjs",
+    "test:k12": "node tests/k12.mjs",
+    "test:e2e": "node tests/e2e.mjs",
+    "test:triage": "node tests/triage.mjs",
+    "verify": "node tests/contract.mjs && node tests/offline.mjs",
+    "test": "node tests/contract.mjs && node tests/offline.mjs && node tests/bench.mjs && node tests/k12.mjs && node tests/e2e.mjs && node tests/triage.mjs"
+  },
+  "dependencies": {
+    "compression": "^1.8.2",
+    "express": "^5.1.0",
+    "katex": "^0.16.22",
+    "mathjs": "^15.3.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "tunnelmole": "^2.4.4",
+    "playwright": "^1.66.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^5.1.0",
+    "concurrently": "^9.2.1",
+    "vite": "^8.4.6"
+  }
+}
