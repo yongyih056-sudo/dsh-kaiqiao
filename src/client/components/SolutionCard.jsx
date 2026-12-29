@@ -21,7 +21,8 @@ export default function SolutionCard({ solution }) {
             <li key={i}>
               <div className="solution-step-head"><span className="solution-step-num">{i + 1}</span><span className="solution-step-title">{s.title || `第 ${i + 1} 步`}</span></div>
               {s.body && <div className="solution-step-body"><Markdown text={s.body} /></div>}
-              {s.formula && <div className="solution-formula">{s.formula}</div>}
+              {/* formula often carries LaTeX from the model; render through Markdown/KaTeX like body text */}
+              {s.formula && <div className="solution-formula"><Markdown text={s.formula} /></div>}
             </li>
           ))}
         </ol>

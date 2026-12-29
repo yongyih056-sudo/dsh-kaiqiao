@@ -1,6 +1,6 @@
 {
   "name": "dsh-kaiqiao",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "type": "module",
   "description": "KaiQiao plugin for DSH: a native sidebar panel for interactive lessons, using DSH's own model service.",
@@ -16,16 +16,17 @@
     "client.js",
     "cordis.patch.yml",
     "locale/*.json",
-    "docs",
     "icon.svg",
-    "app",
-    "scripts",
-    "tests"
+    "docs/DETAIL.md",
+    "app/server/**"
   ],
   "scripts": {
     "build:css": "node scripts/scope-css.mjs",
     "build:client": "node scripts/scope-css.mjs && node node_modules/tsdown/dist/run.mjs --config tsdown.config.mjs",
-    "test": "node tests/api-validation.mjs && node tests/dsh-image-messages.mjs"
+    "test": "node tests/api-validation.mjs && node tests/dsh-image-messages.mjs && node tests/calc-safety.mjs && node tests/verification.mjs && node tests/planner-retry.mjs && node tests/lifecycle.mjs"
+  },
+  "engines": {
+    "dsh": "^0.4.0-rc.1"
   },
   "dsh": {
     "bundle": {

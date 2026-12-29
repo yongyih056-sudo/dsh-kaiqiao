@@ -22,6 +22,11 @@ export const IconShield = (p) => <S {...p}><path d="M12 3l7.5 3v5.6c0 4.4-3 8.2-
 export const IconClock = (p) => <S {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 1.9" /></S>;
 export const IconPencil = (p) => <S {...p}><path d="M4 20l.9-4.2L16.4 4.3a1.8 1.8 0 0 1 2.6 0l.7.7a1.8 1.8 0 0 1 0 2.6L8.2 19.1z" /><path d="M14.8 5.9l3.3 3.3" /></S>;
 export const IconPlay = (p) => <S {...p}><path d="M8 5.5l11 6.5-11 6.5z" /></S>;
+export const IconPause = (p) => <S {...p}><path d="M8.5 5.5v13M15.5 5.5v13" /></S>;
+export const IconReset = (p) => <S {...p}><path d="M4.5 11.5a7.5 7.5 0 1 1 2.2 5.6" /><path d="M4.5 5.5v6h6" /></S>;
+export const IconGrid = (p) => <S {...p}><rect x="4" y="4" width="16" height="16" rx="2.5" /><path d="M4 9.5h16M4 14.5h16M9.5 4v16M14.5 4v16" /></S>;
+export const IconSliders = (p) => <S {...p}><path d="M5 7h14M5 12h14M5 17h14" /><circle cx="9" cy="7" r="1.8" fill="currentColor" stroke="none" /><circle cx="15" cy="12" r="1.8" fill="currentColor" stroke="none" /><circle cx="8" cy="17" r="1.8" fill="currentColor" stroke="none" /></S>;
+export const IconTable = (p) => <S {...p}><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><path d="M3.5 10h17M3.5 14.5h17M9.5 5v14" /></S>;
 export const IconAlert = (p) => <S {...p}><path d="M12 4l9 16H3z" /><path d="M12 10v4.5M12 17.4v.2" /></S>;
 export const IconLock = (p) => <S {...p}><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></S>;
 

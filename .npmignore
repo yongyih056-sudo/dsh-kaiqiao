@@ -1,0 +1,15 @@
+# Defence in depth for local/standalone files that must never enter the tarball.
+# package.json "files" already whitelists only runtime paths; these rules also protect
+# against someone widening "files" back to "app" or "docs".
+**/.env
+**/.env.*
+**/data/
+app/docs/
+app/README.md
+app/package.json
+src/
+scripts/
+tests/
+node_modules/
+*.log
+.tmp*

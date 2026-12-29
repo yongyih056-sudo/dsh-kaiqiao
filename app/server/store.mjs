@@ -15,6 +15,25 @@ fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 
 const cache = new Map();
 const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+// Deleted ids stay tombstoned briefly so a late in-flight request cannot recreate a
+// session (or its file) after the user deleted it. Pruned lazily; memory stays tiny.
+const TOMBSTONE_TTL_MS = 10 * 60 * 1000;
+const deletedIds = new Map();
+
+function pruneTombstones() {
+  const now = Date.now();
+  for (const [id, at] of deletedIds) if (now - at > TOMBSTONE_TTL_MS) deletedIds.delete(id);
+}
+export function isSessionDeleted(id) {
+  pruneTombstones();
+  return deletedIds.has(String(id || ''));
+}
+export function markSessionDeleted(id) {
+  const key = String(id || '');
+  if (!ID_RE.test(key)) return;
+  pruneTombstones();
+  deletedIds.set(key, Date.now());
+}
 
 function sessionFile(id) {
   const key = String(id || '');
@@ -72,6 +91,7 @@ export function createSession(data) {
 export function getSession(id) {
   const file = sessionFile(id);
   if (!file) return null;
+  if (isSessionDeleted(id)) return null;
   if (cache.has(id)) return cache.get(id);
   if (!fs.existsSync(file)) return null;
   try {
@@ -84,6 +104,7 @@ export function getSession(id) {
 }
 
 export function saveSession(session) {
+  if (isSessionDeleted(session?.id)) throw new Error('Session has been deleted.');
   session.updatedAt = new Date().toISOString();
   cache.set(session.id, session);
   const file = sessionFile(session.id);
@@ -100,6 +121,7 @@ export function listSessions(limit = 100) {
   for (const f of files) {
     try {
       const s = JSON.parse(fs.readFileSync(path.join(SESSIONS_DIR, f), 'utf8'));
+      if (isSessionDeleted(s.id)) continue;
       if (!isValidSession(s)) continue;
       out.push({
         id: s.id,
@@ -127,6 +149,7 @@ export function deleteSession(id) {
   cache.delete(id);
   const file = sessionFile(id);
   if (!file) return false;
+  markSessionDeleted(id);
   if (fs.existsSync(file)) fs.unlinkSync(file);
   return true;
 }

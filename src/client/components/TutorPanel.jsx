@@ -6,6 +6,7 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
   const [text, setText] = useState('');
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const panelRef = useRef(null);
   const stickRef = useRef(true);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -18,10 +19,33 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => { if (e.key === 'Escape') onCloseRef.current?.(); };
-    window.addEventListener('keydown', onKey);
+    const panel = panelRef.current;
+    const prev = document.activeElement;
+    const focusables = () => Array.from(
+      panel?.querySelectorAll('button:not([disabled]), textarea:not([disabled]), input:not([disabled]), [href], [tabindex]:not([tabindex="-1"])') || [],
+    ).filter((node) => node.getClientRects().length > 0);
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); return; }
+      const first = list[0];
+      const last = list[list.length - 1];
+      const active = document.activeElement;
+      if (!panel?.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); return; }
+      if (e.shiftKey && active === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    };
+    window.addEventListener('keydown', onKey, true);
     inputRef.current?.focus();
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey, true);
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) prev.focus();
+    };
   }, [open]);
 
   const submit = (t) => {
@@ -35,7 +59,13 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
   const showOpening = messages.length === 0 && opening;
 
   return (
-    <aside className="tutor-panel" aria-label="问老师">
+    <aside
+      ref={panelRef}
+      className="tutor-panel"
+      aria-label="问老师"
+      role={open ? 'dialog' : undefined}
+      aria-modal={open ? 'true' : undefined}
+    >
       <div className="tutor-head">
         <div className="tutor-avatar">窍</div>
         <div className="tutor-head-copy">
@@ -81,7 +111,7 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
                     </>
                   )
                 ) : <span>{m.content}</span>}
-                {m.actions?.length > 0 && <div className="msg-action-note">已同步到左边的画面</div>}
+                {m.actions?.length > 0 && <div className="msg-action-note">{open ? '已同步到画面' : '已同步到左边的画面'}</div>}
               </div>
             </div>
           );

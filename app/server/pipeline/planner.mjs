@@ -24,10 +24,107 @@ function checkExpr(expr, allowed, where, errors, push) {
   if (expr === undefined || expr === null) return;
   if (typeof expr === 'number') return;
   if (typeof expr !== 'string' || !expr.trim()) { push(where, 'expression must be a non-empty string'); return; }
+  if (expr.length > 240) { push(where, 'expression is too long (max 240 characters)'); return; }
   for (const id of exprIdents(expr)) if (!allowed.has(id)) push(where, `unknown name "${id}" in expression "${expr.slice(0, 60)}"`);
 }
 
-function validateAndBuild(lesson, visualize) {
+/**
+ * Syntax/evaluation probe for visual expressions. `checkExpr` only guards names;
+ * a model can still emit `x +` or `sqrt(`, which would otherwise pass as
+ * "verified" and render as an empty/NaN picture. Probe every expression the
+ * renderer will evaluate; curves are sampled across their domain so a single
+ * undefined point (e.g. 1/x at x=0) is allowed as long as the curve is drawable.
+ */
+function probeToolExpressions(v, scope, push) {
+  const cfg = v?.config || {};
+  const evalAt = (expr, vars = scope) => {
+    try {
+      const out = math.evaluate(String(expr), vars);
+      return typeof out === 'number' && Number.isFinite(out) ? null : 'does not evaluate to a finite number';
+    } catch (e) {
+      return `invalid expression: ${String(e.message || e).slice(0, 80)}`;
+    }
+  };
+  const probe = (expr, where) => { const err = evalAt(expr); if (err) push(where, err); };
+  const list = (arr, fn, where) => {
+    (Array.isArray(arr) ? arr : []).forEach((item, i) => {
+      const err = fn(item, i);
+      if (err) push(`${where}[${i}]`, err);
+    });
+  };
+  switch (v?.tool) {
+    case 'number_line':
+      list(cfg.points, (p) => evalAt(p?.expr), 'visual.config.points');
+      list(cfg.arcs, (a) => evalAt(a?.from) || evalAt(a?.to), 'visual.config.arcs');
+      list(cfg.segments, (s) => evalAt(s?.from) || evalAt(s?.to), 'visual.config.segments');
+      break;
+    case 'coordinate_plane': {
+      list(cfg.curves, (c) => {
+        const raw = Array.isArray(c?.domain) && c.domain.length === 2 ? c.domain.map(Number) : [Number(cfg.xRange?.[0]), Number(cfg.xRange?.[1])];
+        const dom = raw.every(Number.isFinite) && raw[0] < raw[1] ? raw : [-5, 5];
+        let last = 'curve does not evaluate to a finite number';
+        for (let k = 0; k <= 8; k++) {
+          const err = evalAt(c?.expr, { ...scope, x: dom[0] + ((dom[1] - dom[0]) * k) / 8 });
+          if (!err) return null;
+          last = err;
+        }
+        return last;
+      }, 'visual.config.curves');
+      list(cfg.points, (p) => evalAt(p?.x) || evalAt(p?.y), 'visual.config.points');
+      list(cfg.segments, (s) => evalAt(s?.from?.[0]) || evalAt(s?.from?.[1]) || evalAt(s?.to?.[0]) || evalAt(s?.to?.[1]), 'visual.config.segments');
+      list(cfg.polygons, (p) => {
+        let err = null;
+        (Array.isArray(p?.points) ? p.points : []).forEach((pt) => { if (!err) err = evalAt(pt?.[0]) || evalAt(pt?.[1]); });
+        return err;
+      }, 'visual.config.polygons');
+      break;
+    }
+    case 'bar_model':
+      list(cfg.bars, (b) => evalAt(b?.expr ?? b?.value) || (b?.max !== undefined ? evalAt(b.max) : null), 'visual.config.bars');
+      break;
+    case 'geometry':
+      list(cfg.points, (p) => evalAt(p?.x) || evalAt(p?.y), 'visual.config.points');
+      list(cfg.circles, (c) => evalAt(c?.r), 'visual.config.circles');
+      break;
+    case 'fraction':
+      list(cfg.rows, (r) => evalAt(r?.num) || evalAt(r?.den), 'visual.config.rows');
+      break;
+    case 'circuit':
+      if (cfg.battery !== undefined) probe(cfg.battery, 'visual.config.battery');
+      list(cfg.resistors, (r) => evalAt(r?.value), 'visual.config.resistors');
+      break;
+    case 'lever':
+      if (cfg.fulcrum !== undefined) probe(cfg.fulcrum, 'visual.config.fulcrum');
+      ['left', 'right'].forEach((side) => list(cfg[side], (w) => evalAt(w?.weight) || evalAt(w?.distance), `visual.config.${side}`));
+      break;
+    case 'chart':
+      list(cfg.values, (val) => evalAt(val), 'visual.config.values');
+      break;
+    case 'particles':
+      list(cfg.rows, (r) => {
+        let err = null;
+        (Array.isArray(r?.molecules) ? r.molecules : []).forEach((m) => {
+          if (!err && m?.coefficient !== undefined) err = evalAt(m.coefficient);
+          (Array.isArray(m?.atoms) ? m.atoms : []).forEach((a) => { if (!err && a?.count !== undefined) err = evalAt(a.count); });
+        });
+        return err;
+      }, 'visual.config.rows');
+      break;
+    case 'forces':
+      list(cfg.forces, (f) => evalAt(f?.value), 'visual.config.forces');
+      break;
+    case 'place_value':
+      list(cfg.digits, (d) => evalAt(d), 'visual.config.digits');
+      break;
+    case 'vertical':
+      if (cfg.a !== undefined) probe(cfg.a, 'visual.config.a');
+      if (cfg.b !== undefined) probe(cfg.b, 'visual.config.b');
+      break;
+    default: break;
+  }
+}
+
+export function validateAndBuild(lesson, visualize) {
   const errors = [];
   const push = (p, m) => errors.push(`${p}: ${m}`);
   if (!lesson || typeof lesson !== 'object') return { ok: false, errors: ['lesson: missing'] };
@@ -189,7 +286,10 @@ function validateAndBuild(lesson, visualize) {
   } else if (visualize && v?.tool === 'chart') {
     (cfg.values || []).forEach((e, i) => checkExpr(e, allowedAll, `visual.config.values[${i}]`, errors, push));
   } else if (visualize && v?.tool === 'particles') {
-    (cfg.rows || []).forEach((r, i) => (r?.molecules || []).forEach((m, j) => (m?.atoms || []).forEach((a, k) => checkExpr(a?.count ?? 1, allowedAll, `visual.config.rows[${i}].molecules[${j}].atoms[${k}].count`, errors, push))));
+    (cfg.rows || []).forEach((r, i) => (r?.molecules || []).forEach((m, j) => {
+      checkExpr(m?.coefficient, allowedAll, `visual.config.rows[${i}].molecules[${j}].coefficient`, errors, push);
+      (m?.atoms || []).forEach((a, k) => checkExpr(a?.count ?? 1, allowedAll, `visual.config.rows[${i}].molecules[${j}].atoms[${k}].count`, errors, push));
+    }));
   } else if (visualize && v?.tool === 'forces') {
     (cfg.forces || []).forEach((f, i) => checkExpr(f?.value, allowedAll, `visual.config.forces[${i}].value`, errors, push));
   } else if (visualize && v?.tool === 'place_value') {
@@ -198,6 +298,7 @@ function validateAndBuild(lesson, visualize) {
     checkExpr(cfg.a, allowedAll, 'visual.config.a', errors, push);
     checkExpr(cfg.b, allowedAll, 'visual.config.b', errors, push);
   }
+  probeToolExpressions(v, scope, push);
   let readouts = [];
   if (visualize && Array.isArray(v?.readouts)) {
     readouts = v.readouts.filter((r) => r && typeof r === 'object' && isStr(r.label) && isStr(r.expr)).slice(0, 6);
@@ -335,18 +436,26 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
         if (!questions.length) { lastErrors = ['homework: questions missing']; }
         else return { kind: 'homework', questions };
       } else if (j.kind === 'lesson' || j.lesson) {
-        const res = validateAndBuild(j.lesson || j, vis);
+        let res;
+        try {
+          res = validateAndBuild(j.lesson || j, vis);
+        } catch (e) {
+          // Malformed model output (e.g. a string where an array is expected) must become a
+          // retryable validation error, not an exception that skips the correction turn.
+          res = { ok: false, errors: [`validator: ${String(e?.message || e).slice(0, 120)}`] };
+        }
         if (res.ok) {
           const ms = Date.now() - t0;
           const misses = answerNearMiss(res.spec);
           const checks = [
-            { desc: `结构校验通过：${res.spec.experience.visual.tool} 工具配置有效`, pass: true, detail: '' },
+            { desc: `结构、表达式与读数校验通过：${res.spec.experience.visual.tool} 工具配置有效`, pass: true, detail: '' },
             { desc: res.spec.contract.vars.length ? `可调变量 ${res.spec.contract.vars.length} 个，读数公式可计算` : '讲解步骤完整，无非法输入项', pass: true, detail: '' },
-            { desc: '答案里的数字与读数/推导一致', pass: misses.length === 0, detail: misses.length ? `答案里的 ${misses[0].answer} 与读数 ${misses[0].computed} 不一致` : '' },
+            { desc: '答案中的大整数与读数/推导无明显矛盾（启发式，不保证符号答案正确）', pass: misses.length === 0, detail: misses.length ? `答案里的 ${misses[0].answer} 与读数 ${misses[0].computed} 不一致` : '' },
           ];
+          const status = misses.length === 0 ? 'verified' : 'checks_failed';
           return {
             kind: 'lesson', spec: res.spec,
-            verification: { status: 'verified', checks, allChecksPass: misses.length === 0, repairRounds: 0, models: { architect: model }, timings: { plan: ms, total: ms }, log: [], mode: vis ? 'visual-toolkit' : 'text-steps' },
+            verification: { status, checks, allChecksPass: misses.length === 0, repairRounds: 0, models: { architect: model }, timings: { plan: ms, total: ms }, log: [], mode: vis ? 'visual-toolkit' : 'text-steps' },
           };
         }
         lastErrors = res.errors;
@@ -372,7 +481,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
   if (visualize) {
     onStage('understand', '换一种更稳的讲法…');
     const second = await tryPlan(false);
-    if (!second.retry) return second;
+    if (!second.retry) return { ...second, fallback: { from: 'visual', errors: first.errors.slice(0, 8) } };
     return { kind: 'error', errorCode: 'generation_failed', detail: second.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
   }
   return { kind: 'error', errorCode: 'generation_failed', detail: first.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };

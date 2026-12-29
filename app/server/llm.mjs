@@ -28,15 +28,23 @@ try {
   console.warn('[llm] .env load failed:', e.message);
 }
 
-export const MODELS = {
+// Standalone (.env) fallbacks. In DSH mode the live default selection always wins;
+// MODELS is a set of getters so planner/tutor/health see a model switch without a reload.
+const ENV_MODELS = {
   architect: process.env.MODEL_ARCHITECT || 'gpt-6-luna',
   tutor: process.env.MODEL_TUTOR || 'gpt-6-luna',
   vision: process.env.MODEL_VISION || 'gpt-6-luna',
 };
 
+export const MODELS = {
+  get architect() { return currentModel('architect'); },
+  get tutor() { return currentModel('tutor'); },
+  get vision() { return currentModel('vision'); },
+};
+
 let dshLlm = null;
-let dshSelection = null;
-let dshAttachments = null;
+let dshSelectionSource = null;
+let dshAttachmentsSource = null;
 
 // Data URLs are deduplicated by image bytes so retries and multi-call flows do not
 // persist the same photo again. Keep the cache small: entries only hold references,
@@ -47,22 +55,122 @@ const IMAGE_DATA_URL_RE = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([\s\S]+
 const IMAGE_ADMISSION_RE = /^(TOO_MANY_IMAGES|IMAGES_TOO_LARGE|UNSUPPORTED_IMAGE_TYPE|INVALID_IMAGE_BASE64|INVALID_IMAGE|IMAGE_TYPE_MISMATCH|IMAGE_TOO_LARGE|IMAGE_TOO_MANY_PIXELS|IMAGE_DIMENSION_TOO_LARGE)$/;
 const EFFORT_ALIASES = { none: 'off', off: 'off', low: 'low', medium: 'low', high: 'high', max: 'max' };
 
-/** Use the DSH host's configured model service instead of the standalone .env endpoint. */
-export function setDshLlm(llm, selection, attachments = null) {
-  dshLlm = llm;
-  dshSelection = selection || null;
-  dshAttachments = attachments || null;
-  if (selection?.model) {
-    MODELS.architect = selection.model;
-    MODELS.tutor = selection.model;
-    MODELS.vision = selection.model;
+/**
+ * Use the DSH host's configured model service instead of the standalone .env endpoint.
+ *
+ * The selection and attachment arguments may each be a plain value (legacy signature),
+ * a getter function, or a service object (`currentSelection()` / `getSelection()` /
+ * `getAttachments()`). The live default model is then read on every call, so changing
+ * the default model in DSH settings takes effect without reloading the plugin.
+ */
+export function setDshLlm(llm, selection, attachments = null, extra = null) {
+  dshLlm = llm || null;
+  let selectionSource = selection || null;
+  let attachmentsSource = attachments || null;
+
+  // setDshLlm(llm, { selection, attachments, getSelection, getAttachments })
+  if (selectionSource && typeof selectionSource === 'object' && !Array.isArray(selectionSource)
+    && !('currentSelection' in selectionSource)
+    && !('provider' in selectionSource) && !('model' in selectionSource)
+    && ('selection' in selectionSource || 'attachments' in selectionSource
+      || 'getSelection' in selectionSource || 'getAttachments' in selectionSource)) {
+    const opts = selectionSource;
+    selectionSource = opts.getSelection || opts.selection || null;
+    attachmentsSource = opts.getAttachments || opts.attachments || attachments || null;
   }
+  if (extra && typeof extra === 'object') {
+    if (typeof extra.getSelection === 'function') selectionSource = extra.getSelection;
+    if (typeof extra.getAttachments === 'function') attachmentsSource = extra.getAttachments;
+  }
+  // Tolerate a 4th getter argument as an override for the live selection source.
+  if (typeof extra === 'function') selectionSource = extra;
+
+  dshSelectionSource = selectionSource;
+  dshAttachmentsSource = attachmentsSource;
+  // A new service/selection may point at different attachments: never reuse old refs.
+  dshImageCache.clear();
+}
+
+function readSelection() {
+  const src = dshSelectionSource;
+  if (!src) return null;
+  try {
+    if (typeof src === 'function') return src() || null;
+    if (typeof src.getSelection === 'function') return src.getSelection() || null;
+    if (typeof src.currentSelection === 'function') return src.currentSelection() || null;
+    if (typeof src === 'object') return src;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function readAttachments() {
+  const src = dshAttachmentsSource;
+  if (!src) return null;
+  try {
+    if (typeof src === 'function') return src() || null;
+    if (typeof src.getAttachments === 'function') return src.getAttachments() || null;
+    return src;
+  } catch {
+    return null;
+  }
+}
+
+function currentModel(kind) {
+  const selection = readSelection();
+  return (selection && typeof selection.model === 'string' && selection.model) || ENV_MODELS[kind];
+}
+
+/** Current DSH default selection (detached snapshot), or null in standalone mode. */
+export function getDshSelection() {
+  return readSelection();
 }
 
 const BASE_URL = (process.env.LLM_BASE_URL || '').replace(/\/+$/, '');
 const API_KEY = process.env.LLM_API_KEY || process.env.ROUTERPLUS_API_KEY || process.env.OPENKODO_API_KEY || '';
 // True when the model endpoint is on this machine (Ollama / llama.cpp / vLLM …): no external network needed.
 export const LLM_LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/i.test(BASE_URL);
+
+const LOCAL_URL_RE = /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\]|0\.0\.0\.0|host\.docker\.internal)(:|\/|$)/i;
+const LOCAL_PROVIDER_RE = /(?:^|[-_.\s])(?:local|localhost|ollama|llama(?:\.cpp)?|llamacpp|lmstudio|vllm|sglang)(?:[-_.\s]|$)/i;
+
+/**
+ * Whether the model actually in use is local. In DSH mode this follows the live
+ * default selection (not the legacy app/.env endpoint): a provider route whose
+ * default endpoint is on this machine, or a clearly local provider id/name.
+ */
+export function isLlmLocal() {
+  if (!dshLlm) return LLM_LOCAL;
+  const selection = readSelection() || {};
+  const provider = typeof selection.provider === 'string' ? selection.provider : '';
+  if (selection.local === true) return true;
+  if (selection.local === false) return false;
+  if (typeof selection.baseURL === 'string') return LOCAL_URL_RE.test(selection.baseURL);
+  if (!provider) return false;
+  try {
+    if (typeof dshLlm.listConfigurableProviders === 'function') {
+      const list = dshLlm.listConfigurableProviders() || [];
+      const entry = list.find((p) => p && p.provider === provider);
+      if (entry) {
+        if (typeof entry.defaultBaseURL === 'string' && entry.defaultBaseURL) {
+          return LOCAL_URL_RE.test(entry.defaultBaseURL);
+        }
+        for (const name of entry.baseURLEnv || []) {
+          const value = process.env[name];
+          if (typeof value === 'string' && value) return LOCAL_URL_RE.test(value);
+        }
+      }
+    }
+    let info = null;
+    try { info = typeof dshLlm.providerInfo === 'function' ? dshLlm.providerInfo(provider) : null; } catch { /* unknown provider */ }
+    if (info && (LOCAL_PROVIDER_RE.test(String(info.id || '')) || LOCAL_PROVIDER_RE.test(String(info.name || '')))) return true;
+    if (LOCAL_PROVIDER_RE.test(provider)) return true;
+  } catch {
+    /* fall through to the safe default */
+  }
+  return false;
+}
 
 export class LLMError extends Error {
   constructor(message, { status, body, model } = {}) {
@@ -139,7 +247,8 @@ function decodeImageDataUrl(dataUrl) {
 }
 
 async function dshImageRef(dataUrl) {
-  if (!dshAttachments?.saveImage) {
+  const attachments = readAttachments();
+  if (!attachments?.saveImage) {
     throw new LLMError('DSH attachment service is not available; cannot send the photo to the model.', { status: 500 });
   }
   const decoded = decodeImageDataUrl(dataUrl);
@@ -151,7 +260,7 @@ async function dshImageRef(dataUrl) {
 
   const ext = decoded.mediaType === 'image/jpeg' ? 'jpg' : decoded.mediaType.split('/')[1];
   const pending = Promise.resolve()
-    .then(() => dshAttachments.saveImage({
+    .then(() => attachments.saveImage({
       data: decoded.data,
       mediaType: decoded.mediaType,
       name: `kaiqiao-photo-${digest.slice(0, 12)}.${ext}`,
@@ -201,72 +310,149 @@ async function toDshContent(content) {
  * 6000-token budget on hidden reasoning. Fall back to the current selection when the model
  * metadata cannot be read.
  */
-async function dshReasoningEffort(requested, provider, model, fallback) {
+const EFFORT_PRIORITY = ['off', 'none', 'low', 'medium', 'high', 'max'];
+
+function lowestEffort(ids) {
+  for (const effort of EFFORT_PRIORITY) if (ids.includes(effort)) return effort;
+  return ids[0];
+}
+
+async function dshReasoningEffort(requested, provider, model, fallback, signal) {
   if (!requested) return fallback;
   const raw = String(requested).toLowerCase();
   const want = EFFORT_ALIASES[raw] || raw;
   try {
-    const info = dshLlm?.resolveModelInfo ? await dshLlm.resolveModelInfo(provider, model) : null;
+    const info = dshLlm?.resolveModelInfo
+      ? await raceAbort(dshLlm.resolveModelInfo(provider, model, signal), signal)
+      : null;
     const ids = (info?.reasoning?.efforts || []).map((e) => e?.id).filter(Boolean);
     if (!ids.length) return undefined; // the model does not expose reasoning effort controls
     if (want === 'off') {
       if (ids.includes('off')) return 'off';
       if (ids.includes('none')) return 'none';
-      return ids[0]; // least available effort
+      return lowestEffort(ids); // least available effort, never an arbitrary ids[0]
     }
     if (ids.includes(want)) return want;
     if (fallback && ids.includes(fallback)) return fallback;
-    return ids[0];
-  } catch {
+    return lowestEffort(ids);
+  } catch (e) {
+    if (signal?.aborted || isAbortError(e)) throw abortError();
     return fallback;
   }
 }
 
+/** Race a promise against an AbortSignal so a stuck provider call cannot outlive its timeout. */
+function raceAbort(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
+
+/** Read the next chunk, but stop waiting as soon as the signal aborts. */
+function nextWithAbort(iterator, signal) {
+  if (signal.aborted) return Promise.reject(abortError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    let pending;
+    try { pending = iterator.next(); } catch (e) {
+      signal.removeEventListener('abort', onAbort);
+      reject(e);
+      return;
+    }
+    Promise.resolve(pending).then(
+      (value) => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      (err) => { signal.removeEventListener('abort', onAbort); reject(err); },
+    );
+  });
+}
+
 async function dshStream(opts, onDelta) {
   if (!dshLlm) throw new LLMError('DSH LLM service is not available');
-  const selection = dshSelection || {};
+  // Read the live default selection on every request: DSH saves model switches
+  // without restarting the plugin. In DSH mode the live selection model wins over
+  // opts.model so a provider/model pair can never be mixed across a mid-flight switch.
+  const selection = readSelection() || {};
   const provider = selection.provider;
-  const model = opts.model || selection.model;
+  const model = (typeof selection.model === 'string' && selection.model) || opts.model;
   if (!provider || !model) throw new LLMError('DSH default model is not configured');
-  const reasoningEffort = await dshReasoningEffort(opts.extra?.reasoning_effort, provider, model, selection.reasoningEffort);
+  if (opts.signal?.aborted) throw abortError();
 
-  const assembler = new BlockAssembler();
-  const stream = dshLlm.stream({
-    provider,
-    model,
-    messages: await toDshMessages(opts.messages, provider, model),
-    temperature: opts.temperature,
-    maxTokens: opts.maxTokens,
-    signal: opts.signal,
-    ...(reasoningEffort ? { reasoningEffort } : {}),
-  });
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 180000;
+  const { ctl, cleanup, state } = makeController(timeoutMs, opts.signal);
+  let iterator = null;
+  try {
+    const reasoningEffort = await dshReasoningEffort(
+      opts.extra?.reasoning_effort, provider, model, selection.reasoningEffort, ctl.signal,
+    );
+    const messages = await raceAbort(toDshMessages(opts.messages, provider, model), ctl.signal);
+    if (ctl.signal.aborted) throw abortError();
 
-  let full = '';
-  for await (const chunk of stream) {
-    assembler.push(chunk);
-    if (chunk.type === 'text-delta') {
-      full += chunk.text;
-      onDelta?.(chunk.text, full);
+    const assembler = new BlockAssembler();
+    const stream = dshLlm.stream({
+      provider,
+      model,
+      messages,
+      temperature: opts.temperature,
+      maxTokens: opts.maxTokens,
+      signal: ctl.signal,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    });
+    iterator = stream[Symbol.asyncIterator]();
+
+    let full = '';
+    for (;;) {
+      const next = await nextWithAbort(iterator, ctl.signal);
+      if (next.done) break;
+      const chunk = next.value;
+      assembler.push(chunk);
+      if (chunk.type === 'text-delta') {
+        full += chunk.text;
+        onDelta?.(chunk.text, full);
+      }
+    }
+
+    if (opts.signal?.aborted) throw abortError();
+    if (state.timedOut) throw new LLMError('LLM request timed out', { status: 504, model });
+
+    const finish = assembler.finish;
+    if (finish.kind === 'error' || finish.kind === 'aborted') {
+      const failure = finish.failure;
+      throw new LLMError(failure?.message || 'DSH LLM call failed', {
+        status: failure?.status,
+        body: failure?.message,
+        model,
+      });
+    }
+
+    const blocks = assembler.blocks();
+    const content = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
+    const reasoning = blocks.filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
+    if (!content && finish.kind === 'max-tokens') {
+      throw new LLMError('LLM output truncated before any content (max_tokens too small?)', { model });
+    }
+    return { content, reasoning, usage: assembler.usage || {}, model, finishReason: finish.kind };
+  } catch (e) {
+    if (opts.signal?.aborted) throw abortError();
+    if (state.timedOut) throw new LLMError('LLM request timed out', { status: 504, model });
+    if (e instanceof LLMError) throw e;
+    if (isAbortError(e)) throw abortError();
+    throw e;
+  } finally {
+    cleanup();
+    // Best-effort close; never await it, or a provider that ignores the abort would
+    // keep the caller (and DELETE) waiting forever.
+    if (iterator && typeof iterator.return === 'function') {
+      try { Promise.resolve(iterator.return()).catch(() => {}); } catch { /* already closed */ }
     }
   }
-
-  const finish = assembler.finish;
-  if (finish.kind === 'error' || finish.kind === 'aborted') {
-    const failure = finish.failure;
-    throw new LLMError(failure?.message || 'DSH LLM call failed', {
-      status: failure?.status,
-      body: failure?.message,
-      model,
-    });
-  }
-
-  const blocks = assembler.blocks();
-  const content = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
-  const reasoning = blocks.filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
-  if (!content && finish.kind === 'max-tokens') {
-    throw new LLMError('LLM output truncated before any content (max_tokens too small?)', { model });
-  }
-  return { content, reasoning, usage: assembler.usage || {}, model, finishReason: finish.kind };
 }
 
 /**
@@ -289,7 +475,7 @@ export async function chat(opts) {
         const out = await dshStream({ ...opts, maxTokens: budget });
         if (out.finishReason === 'max-tokens') {
           if (bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
-          throw new LLMError('LLM output truncated (budget exhausted)', { model: opts.model || dshSelection?.model });
+          throw new LLMError('LLM output truncated (budget exhausted)', { model: readSelection()?.model || opts.model });
         }
         return out;
       } catch (e) {
@@ -370,7 +556,7 @@ async function chatOnce({ model, messages, temperature = 0.4, maxTokens = 8000, 
  * Falls back to a normal response if the provider ignores stream:true.
  */
 export async function chatStream({ model, messages, temperature = 0.4, maxTokens = 4000, json = false, timeoutMs = 120000, retries = 1, extra = {}, signal, onDelta }) {
-  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal, extra }, onDelta);
+  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal, extra, timeoutMs }, onDelta);
   if (!BASE_URL || !API_KEY) throw new LLMError('LLM endpoint is not configured (.env: LLM_BASE_URL / LLM_API_KEY)');
   if (signal?.aborted) throw abortError();
   const body = { model, messages, temperature, max_tokens: maxTokens, stream: true, ...extra };

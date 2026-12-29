@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { IconClose, IconCheck, IconCamera, IconBulb, IconShield } from './Icons.jsx';
 
+// Inline fallback keeps the live status hidden even before the .sr-only utility lands in styles.css.
+const SR_ONLY = {
+  position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
+  overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0,
+};
+
 const STEPS = [
   { key: 'read', label: '读懂题目', desc: '看清题目和已知条件', Icon: IconCamera },
   { key: 'plan', label: '组织讲法', desc: '配置形象化工具，或整理文字讲解', Icon: IconBulb },
@@ -29,7 +35,10 @@ export default function GenerationView({ job, onCancel }) {
   const slow = elapsed > 100000;
   return (
     <main className="gen-page">
-      <div className="gen-card card">
+      <div className="gen-card card" aria-busy="true">
+        <div className="sr-only" style={SR_ONLY} role="status" aria-live="polite" aria-atomic="true">
+          {slow ? '模型思考得有点久，再等一下' : '正在为这道题准备一节课'}。当前步骤：{STEPS[cur].label}，{job.detail || STEPS[cur].desc}。
+        </div>
         <div className="gen-top">
           <div className="gen-orb"><span /><span /><span /></div>
           <div>
@@ -41,7 +50,7 @@ export default function GenerationView({ job, onCancel }) {
           {job.image && <img src={job.image} alt="题目照片" />}
           <div className="gen-q-text">{job.input ? `“${job.input.length > 120 ? job.input.slice(0, 120) + '…' : job.input}”` : '（根据题目照片）'}</div>
         </div>
-        <div className="gen-progress" role="progressbar" aria-label="生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={[8, 52, 92][cur] || 8}><span style={{ width: `${[8, 52, 92][cur] || 8}%` }} /></div>
+        <div className="gen-progress" role="progressbar" aria-label="生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={[8, 52, 92][cur] || 8} aria-valuetext={STEPS[cur].label}><span style={{ width: `${[8, 52, 92][cur] || 8}%` }} /></div>
         <ol className="gen-steps">
           {STEPS.map((s, i) => {
             const state = i < cur ? 'done' : i === cur ? 'now' : 'todo';

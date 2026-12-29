@@ -3,14 +3,17 @@ import VisualExperience from './VisualExperience.jsx';
 import SolutionCard from './SolutionCard.jsx';
 import TutorPanel from './TutorPanel.jsx';
 import VerificationBadge from './VerificationBadge.jsx';
+import NoticeBar from './NoticeBar.jsx';
 import { IconArrowLeft, IconArrowRight, IconChat } from './Icons.jsx';
 
 export default function LessonView({
   session, spec, graded, hasQuiz, onOpenQuiz,
   chat, asking, onSend, followups, apiRef, onVars, onHome,
+  notice, onDismissNotice, onRetryNotice, noticeBusy,
 }) {
   const [tutorOpen, setTutorOpen] = useState(false);
   const rootRef = useRef(null);
+  const titleRef = useRef(null);
   const tutorBtnRef = useRef(null);
   const wasTutorOpenRef = useRef(false);
   const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.innerWidth <= 1020);
@@ -24,6 +27,9 @@ export default function LessonView({
     return () => ro.disconnect();
   }, []);
   useEffect(() => { if (!compact) setTutorOpen(false); }, [compact]);
+  // Entering a lesson (from home, a shelf card, or a finished generation) should land focus on
+  // the lesson heading so keyboard/screen-reader users know the view changed.
+  useEffect(() => { if (!notice) titleRef.current?.focus({ preventScroll: true }); }, [session.id]);
   useEffect(() => {
     if (wasTutorOpenRef.current && !tutorOpen) tutorBtnRef.current?.focus();
     wasTutorOpenRef.current = tutorOpen;
@@ -31,14 +37,26 @@ export default function LessonView({
   // text_steps 本身就是完整讲解（引入 → 步骤 → 例子 → 一句话），再叠一张讲解与答案卡就是同一段话讲两遍
   const isTextSteps = spec.experience?.kind === 'visual' && spec.experience.visual?.tool === 'text_steps';
   const tutorHidden = compact && !tutorOpen;
+  const drawerOpen = compact && tutorOpen;
 
   return (
     <main className="lesson-page" ref={rootRef}>
-      <div className="lesson-main">
+      {/* While the narrow-screen tutor drawer is open, the lesson behind it is inert. */}
+      <div className="lesson-main" inert={drawerOpen || undefined}>
+        {notice && (
+          <div className="view-notice">
+            <NoticeBar
+              notice={notice}
+              onRetry={notice.retry ? onRetryNotice : undefined}
+              retryDisabled={noticeBusy}
+              onDismiss={() => { onDismissNotice?.(); titleRef.current?.focus({ preventScroll: true }); }}
+            />
+          </div>
+        )}
         <header className="course-head">
           <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />题目</button>
           <div className="course-subject">{spec.meta.subject}</div>
-          <h1 className="course-title">{spec.meta.title}</h1>
+          <h1 className="course-title" ref={titleRef} tabIndex={-1}>{spec.meta.title}</h1>
           <div className="course-tools">
             <VerificationBadge verification={session.verification} />
             <div className="lesson-dock">
@@ -83,7 +101,7 @@ export default function LessonView({
       >
         <TutorPanel
           key={session.id}
-          open={compact && tutorOpen}
+          open={drawerOpen}
           messages={chat} asking={asking} onSend={onSend} followups={followups}
           opening={spec.tutor?.opening} onClose={() => setTutorOpen(false)}
         />

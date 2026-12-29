@@ -5,11 +5,21 @@ import { setDshLlm } from './app/server/llm.mjs';
 export const name = 'dsh-kaiqiao';
 export const inject = ['llm', 'agentDefaultModel', 'attachments', 'tools'];
 
+function abortError() {
+  const e = new Error('The operation was aborted');
+  e.name = 'AbortError';
+  return e;
+}
+function throwIfAborted(signal) {
+  if (signal?.aborted) throw abortError();
+}
+
 export async function apply(ctx) {
   process.env.KAIQIAO_DATA_DIR = process.env.KAIQIAO_DATA_DIR || path.join(os.homedir(), '.dsh', 'kaiqiao');
 
-  const selection = ctx.agentDefaultModel.currentSelection();
-  setDshLlm(ctx.llm, selection, ctx.attachments);
+  // Pass live getters: the default model can change in DSH settings at any time and
+  // must not be snapshotted when the plugin loads.
+  setDshLlm(ctx.llm, () => ctx.agentDefaultModel.currentSelection(), () => ctx.attachments);
 
   const { handler } = await import('./app/server/app.mjs');
   const { planLesson } = await import('./app/server/pipeline/planner.mjs');
@@ -32,8 +42,23 @@ export async function apply(ctx) {
       schema: { type: 'object', additionalProperties: true },
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
-    presentCall: (args) => ({ card: 'generic', title: 'KaiQiao lesson', kind: 'other', rawInput: args }),
+    presentCall: (args) => {
+      // Never surface the (multi-megabyte) photo data URL in the call card.
+      const { imageDataUrl, ...rest } = args && typeof args === 'object' ? args : {};
+      return {
+        card: 'generic',
+        title: 'KaiQiao lesson',
+        kind: 'other',
+        rawInput: rest,
+      };
+    },
     execute: async (raw, exec) => {
+      if (raw?.input !== undefined && raw?.input !== null && typeof raw.input !== 'string') {
+        throw new Error('input must be a string.');
+      }
+      if (raw?.imageDataUrl !== undefined && raw?.imageDataUrl !== null && typeof raw.imageDataUrl !== 'string') {
+        throw new Error('imageDataUrl must be a string.');
+      }
       const input = String(raw?.input || '').trim();
       const imageDataUrl = typeof raw?.imageDataUrl === 'string' ? raw.imageDataUrl : undefined;
       if (!input && !imageDataUrl) throw new Error('Provide input or imageDataUrl.');
@@ -44,12 +69,15 @@ export async function apply(ctx) {
       }
       const visualize = raw?.visualize !== false;
       const signal = exec?.signal;
+      throwIfAborted(signal);
       const planned = await planLesson({ input, imageDataUrl, visualize, signal });
+      throwIfAborted(signal);
       if (planned.kind === 'none') {
         return { ok: true, kind: 'none', message: planned.note || 'No problem found.' };
       }
       if (planned.kind === 'homework') {
         const homework = await checkHomework({ input, imageDataUrl, questions: planned.questions, signal });
+        throwIfAborted(signal);
         const session = createSession({
           kind: 'homework', title: homework.title || '作业检查', subject: homework.subject || '', input,
           hasImage: Boolean(imageDataUrl), learnerId: 'default', homework, messages: [],
@@ -57,11 +85,16 @@ export async function apply(ctx) {
         return { ok: true, kind: 'homework', sessionId: session.id, title: session.title };
       }
       if (planned.kind !== 'lesson' || !planned.spec) throw new Error(planned.errorCode || 'generation failed');
+      throwIfAborted(signal);
       const session = createSession({
         kind: 'lesson', title: planned.spec.meta?.title || '互动课', input, visualize,
         hasImage: Boolean(imageDataUrl), learnerId: 'default', spec: planned.spec, verification: planned.verification, messages: [],
       });
-      return { ok: true, kind: 'lesson', sessionId: session.id, title: session.title };
+      return {
+        ok: true, kind: 'lesson', sessionId: session.id, title: session.title,
+        tool: session.spec?.experience?.visual?.tool || null,
+        verification: session.verification?.status || null,
+      };
     },
   };
 

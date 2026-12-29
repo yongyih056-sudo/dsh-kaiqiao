@@ -9,7 +9,9 @@ export const TUTOR_ACTIONS_DOC = `
 你可以返回 actions 直接操作学生的互动界面（0-3 个，可选）：
 - {"op":"setVar","id":"变量id","value":数字}      改变一个变量，界面立刻生效
 - {"op":"setVars","values":{"id":数字,…}}          同时改变多个变量
-- {"op":"calc","exprs":["表达式"]}                 让系统用 mathjs 精确计算（可用变量名），系统会把结果交还给你
+- {"op":"calc","exprs":["表达式"]}                 让系统用受限的 mathjs 标量计算（可用变量名），系统会把结果交还给你
+
+calc 只用于普通数值计算：每次最多 6 个表达式，每个不超过 200 字符；只能使用 + - * / % ^ ( ) 和 sqrt/sin/cos/tan/asin/acos/atan/atan2/abs/min/max/round/floor/ceil/pow/log/exp/sign/hypot，以及 pi/PI/E。不要使用 range、ones、matrix、createUnit、evaluate、parse、数组、属性访问或赋值；这些会被拒绝。
 `;
 
 export function tutorMessages({ design, stateText, history, message, quizSummary }) {
@@ -111,7 +113,7 @@ lesson 结构：
   "lesson": {
     "meta":{"title":"具体有画面感的标题","domain":"math|physics|chemistry|biology|chinese|english|history|geography|cs|other","subject":"学段+学科 · 知识点，必须带学段，如 初中数学 · 相反数、小学语文 · 的地得","summary":"一句话说明白什么","question":"规范化后的原题/原问题"},
     "diagnosis":{"bigIdea":"核心思想（一句话）","whyHard":"初学者真正卡在哪","misconceptions":[{"id":"m1","text":"真实具体的误解","why":"为什么"}]},
-    "visual": { "tool":"工具名", "title":"画面标题（可省）", "caption":"一句话副标题（可省）", "config":{...}, "controls":[...], "readouts":[...], "notes":["可选的一两句观察提示"] },
+    "visual": { "tool":"工具名", "title":"画面标题（建议写）", "caption":"一句话副标题（建议写）", "config":{...}, "controls":[...], "readouts":[...], "notes":["1-2 句观察提示（建议写）"] },
     "solution":{"answer":"最终答案或结论（直接、明确；多问就分点把每一问的答案都写全）","steps":[{"title":"第 1 步：…","body":"具体推导或解释，写出关键公式和数值"}]},
     "tutor":{"opening":"一句邀请孩子动手的话，不直接给答案","followups":["自然追问1","自然追问2"]},
     "assessment":[ 可选：0-3 道单选题 {id,type:"mcq",prompt,options,answer,explain,misconception?} ]
@@ -119,7 +121,7 @@ lesson 结构：
 }
 
 ## 视觉工具（visualize=${visualize ? '开启' : '关闭'}）
-${visualize ? `请从下面选**一个**最有力、最贴近概念的工具，用 controls 控制关键量、用 readouts 显示实时结果。控制量 1-3 个为宜（最多 4 个）；不要堆无关概念，不要为了炫技加参数。
+${visualize ? `请从下面选**一个**最有力、最贴近概念的工具，用 controls 控制关键量、用 readouts 显示实时结果。控制量 1-3 个为宜（最多 4 个）；不要堆无关概念，不要为了炫技加参数。只要上面有贴切的图形工具，就不要退回 text_steps；text_steps 只留给确实没有图形模型的纯概念题。函数、方程、最值、动点、几何题优先用 coordinate_plane / number_line / geometry 等图形工具，不要用文字步骤代替。
 
 1) number_line 数轴
 config: {"min":-10,"max":10,"step":1,
@@ -177,8 +179,8 @@ config: {"type":"bar|line|pie","labels":["一班","二班","三班"],"values":["
 - values 是表达式数组；bar 适合数量比较，line 适合变化趋势，pie 适合部分占整体的比例。
 
 12) particles 微观粒子（化学方程式配平、分子构成）
-config: {"rows":[{"label":"反应前","molecules":[{"name":"H₂","atoms":[{"el":"H","count":"2"}]},{"name":"O₂","atoms":[{"el":"O","count":"2"}]}]},{"label":"反应后","molecules":[{"name":"H₂O","atoms":[{"el":"H","count":"2"},{"el":"O","count":"1"}]}]}]}
-- 每个原子画成一个带元素符号的圆；count 是表达式（可以引用 controls 里的系数）。
+config: {"rows":[{"label":"反应前","molecules":[{"name":"H₂","coefficient":"a","atoms":[{"el":"H","count":"2"}]},{"name":"O₂","coefficient":"b","atoms":[{"el":"O","count":"2"}]}]},{"label":"反应后","molecules":[{"name":"H₂O","coefficient":"c","atoms":[{"el":"H","count":"2"},{"el":"O","count":"1"}]}]}]}
+- coefficient 是分子个数（表达式，可引用 controls；省略为 1）；atoms[].count 是单个分子内的原子个数（通常写常数，也可用表达式）；渲染器会按 coefficient 画出对应数量的分子。每个原子画成一个带元素符号的圆。
 
 13) forces 受力分析图（浮力、重力、拉力、支持力、摩擦力）
 config: {"object":{"label":"木块"},"forces":[{"label":"重力 G","value":"G","angle":270,"color":"blue"},{"label":"浮力 F浮","value":"F","angle":90,"color":"green"}]}
@@ -206,6 +208,22 @@ visual 可以带一个 "derived": {"名字":"表达式", …}，按书写顺序�
 - readouts 的表达式要真的随 controls 变化，不要写常数（例如直接写 180）；恒定不变的量也要用表达式从坐标/变量算出来（角度可用 atan2(dy,dx)*180/pi）。
 - 变量初始值要让画面里一个核心现象已经可见；不要引入题目原本没有的陌生概念来「硬解释」。
 
+## 视觉体验（重要）
+这会被孩子直接拿来拖、看、想，不要只做“能显示”的图。每个视觉都要像一张精心设计的实验卡：
+- 每个 visual 尽量写「title」「caption」，并给 1-2 条「notes」（例如“拖动 x，观察两条线什么时候重合”）。标题具体、有画面感，不要只写“二次函数图像”。
+- 1-3 个 readouts；至少一个关键量标「accent:true」。readout 的 label 用孩子看得懂的量名，带单位/「digits」；表达式必须随 controls 变化。
+- controls 1-2 个为宜（最多 3 个）；min/max 覆盖题目完整区间，step 让拖动顺滑；初始值要直接展示一个关键现象。
+- coordinate_plane：xRange/yRange 必须包住所有关键点、曲线和交点；给曲线、点、线段写 label，颜色不要只靠颜色区分（同时用 label/线型）；用 derived 写坐标、长度、斜率、角度等中间量；关键量放进 readouts。曲线用「domain」裁到题目区间，避免画出题外部分。
+- number_line：给点、弧、线段写 label；用 arcs 表示距离/相反数，用 readouts 显示距离和值；可用可选 highlight:{from,to,label,color} 高亮关键区间。
+- geometry：给点、线段、角写 label；用 angles 标角，用 derived + readouts 显示长度/角度/面积。
+- bar_model / fraction / chart：写清 label、单位、数值；颜色用调色板并配文字说明；条形/分数的值用表达式，随 controls 变化。bar_model 可用 bars[].highlight:true 标出关键行；chart 折线可设 config.color，条形/饼图可设 config.colors[]，config.unit 会进入图例。
+- particles：molecules[].coefficient 是分子个数（表达式，省略为 1；1-6 个）；atoms[].count 是单个分子内的原子个数（通常写常数；单分子原子总数 ≤24）。例：{"name":"H₂O","coefficient":"x","atoms":[{"el":"H","count":"2"},{"el":"O","count":"1"}]} 表示 x 个 H₂O。
+- forces / circuit / lever / place_value / vertical：把关键量做成 controls/readouts；标签要具体（如“重力 G”“十位”）。
+- 控制规模：fraction 行数 ≤8、den 1–24；place_value 位数 ≤8；vertical 仅非负整数且 ≤8 位；geometry 标注不要过度堆叠；number_line 刻度 ≤160。前端会做安全截断/滚动，但请尽量一次给对。
+- 颜色只用 primary/accent/blue/green/amber/red/violet/ink/muted 或 #rrggbb；不要用颜色作为唯一信息载体。
+- 表达式只允许标量算术 + sqrt/sin/cos/tan/asin/acos/atan/atan2/abs/min/max/round/floor/ceil/pow/log/exp/sign/hypot + pi/PI/E；不要用 range/ones/matrix/createUnit/evaluate/parse、数组、属性访问、赋值；单个表达式 ≤200 字符。复杂中间量写进 derived。
+- 可选「config.aria」：一句完整的读图说明；省略时渲染器会从数据生成文字摘要。
+
 ## 自测题（可选）
 assessment 只允许单选题 mcq，0-3 道；没有合适的题就省略或空数组。绝不出填空题、输入题、简答题。
 
@@ -214,7 +232,7 @@ assessment 只允许单选题 mcq，0-3 道；没有合适的题就省略或空�
 - 所有数字、表达式自己先算对；公式、几何、答案彼此一致。多步几何/代数题先在草稿里完整推导，再把坐标、长度等中间量逐一写进 derived；控制变量的 min/max 必须覆盖题意要求的完整区间；距离一律用 sqrt((x1-x2)^2+(y1-y2)^2) 由坐标直接表达，不要凭感觉化简，不要引入比例参数来限制点本来能走的范围。
 - 标题和文案用简体中文，具体、直接、有温度；孩子一打开就知道要动哪里、看什么。
 - 如果输入是图片，先认真读出题目、数字、图形关系。
-- 选工具时优先用最贴近概念的那一个：平面图形/角度/面积/动点 → geometry；分数 → fraction；历史事件/先后顺序 → timeline；电路 → circuit；杠杆/天平 → lever；统计图/数据 → chart；化学方程式配平/分子构成 → particles；受力分析/浮力/重力/拉力 → forces；数位/位值 → place_value；加减乘除竖式 → vertical；函数图像/坐标系 → coordinate_plane；数轴 → number_line；比例/数量对比 → bar_model；过程/步骤 → cycle_flow；易混概念对比 → comparison。
+- 选工具时优先用最贴近概念的那一个：平面图形/角度/面积/动点 → geometry；分数 → fraction；历史事件/先后顺序 → timeline；电路 → circuit；杠杆/天平 → lever；统计图/数据 → chart；化学方程式配平/分子构成 → particles；受力分析/浮力/重力/拉力 → forces；数位/位值 → place_value；加减乘除竖式 → vertical；函数图像/坐标系 → coordinate_plane；数轴 → number_line；比例/数量对比 → bar_model；过程/步骤 → cycle_flow；易混概念对比 → comparison。只要上面有贴切的图形工具，就不要退回 text_steps；函数/方程/最值/动点/几何题优先用图形工具。
 - 整个 JSON 尽量紧凑，不要输出多余字段或长篇文字。
 
 ## 输出格式

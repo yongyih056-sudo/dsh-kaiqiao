@@ -2,8 +2,16 @@ import React, { useEffect, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
 import { IconClose, IconCheck, IconArrowRight, IconArrowLeft, IconRefresh } from './Icons.jsx';
 
+// Inline fallback keeps live-region text hidden even before the .sr-only utility lands in styles.css.
+const SR_ONLY = {
+  position: 'absolute', width: 1, height: 1, padding: 0, margin: -1,
+  overflow: 'hidden', clip: 'rect(0, 0, 0, 0)', whiteSpace: 'nowrap', border: 0,
+};
+
 /** Optional multiple-choice self-check. Never required, never blocks the lesson. */
-export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit, grading, results, summary, graded, onRetake }) {
+export default function QuizOverlay({
+  spec, answers, onAnswer, onClose, onSubmit, grading, gradeError, results, summary, graded, onRetake, onRetryGrade,
+}) {
   const questions = (spec.assessment || []).filter((q) => q && q.type === 'mcq' && Array.isArray(q.options) && q.options.length >= 2);
   const firstUnanswered = () => { const i = questions.findIndex((q) => String(answers?.[q.id] ?? '').trim() === ''); return i < 0 ? 0 : i; };
   const [idx, setIdx] = useState(firstUnanswered);
@@ -24,7 +32,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
     const prev = document.activeElement;
     const focusables = () => Array.from(el.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
       .filter((node) => node.getClientRects().length > 0);
-    const initial = el.querySelector('button.quiz-opt') || el.querySelector('.quiz-summary-actions .btn') || el.querySelector('.quiz-topbar .btn') || focusables()[0];
+    const initial = el.querySelector('button.quiz-opt[tabindex="0"]') || el.querySelector('button.quiz-opt') || el.querySelector('.quiz-summary-actions .btn') || el.querySelector('.quiz-topbar .btn') || focusables()[0];
     if (initial) initial.focus();
     const onKey = (e) => {
       if (e.key === 'Escape') {
@@ -52,14 +60,16 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
     if (!el || el.contains(document.activeElement)) return;
     const target = grading
       ? el.querySelector('.quiz-card')
-      : el.querySelector('button.quiz-opt, .quiz-summary-actions .btn, .quiz-topbar .btn') || el.querySelector('button');
+      : gradeError
+        ? el.querySelector('.quiz-error .btn.primary') || el.querySelector('.quiz-error')
+        : el.querySelector('button.quiz-opt, .quiz-summary-actions .btn, .quiz-topbar .btn') || el.querySelector('button');
     if (target) target.focus();
-  }, [graded, grading, idx]);
+  }, [graded, grading, idx, gradeError]);
   useEffect(() => {
     if (prevIdxRef.current === idx) return;
     prevIdxRef.current = idx;
     if (grading || graded) return;
-    overlayRef.current?.querySelector('button.quiz-opt')?.focus();
+    overlayRef.current?.querySelector('button.quiz-opt[tabindex="0"]')?.focus();
   }, [idx, grading, graded]);
 
   const total = questions.length;
@@ -71,6 +81,25 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
   const isLast = safeIdx === total - 1;
   const safeSummary = summary || { score: 0, correctCount: 0, total, unanswered: 0 };
   const pct = Math.round((safeSummary.score || 0) * 100);
+  const allCorrect = safeSummary.total > 0 && safeSummary.correctCount === safeSummary.total && !(safeSummary.unanswered > 0);
+  const resultTitle = allCorrect ? '都答对了，不错！' : pct >= 85 ? '大部分都对了，再看看错的那道' : pct >= 60 ? '基本清楚，还有一点可以再看看' : '没关系，回到互动里再玩一玩';
+  const liveText = graded
+    ? `自测结果：${pct} 分，答对 ${safeSummary.correctCount} / ${safeSummary.total} 题${safeSummary.unanswered > 0 ? `，${safeSummary.unanswered} 题未作答` : ''}`
+    : grading ? '正在批改' : `第 ${safeIdx + 1} 题，共 ${total} 题`;
+  const errorBar = gradeError ? (
+    <div className="inline-notice error quiz-error" role="alert" aria-live="assertive" aria-atomic="true" tabIndex={-1}>
+      <div className="notice-icon" aria-hidden="true">!</div>
+      <div className="notice-main">
+        <div className="notice-title">批改没有完成</div>
+        <div className="notice-msg">{gradeError.message || '批改没有完成，请再试一次。'}</div>
+        {gradeError.hint && <div className="notice-hint">{gradeError.hint}</div>}
+        <div className="notice-actions">
+          <button type="button" className="btn primary sm" onClick={onRetryGrade || onSubmit} disabled={grading}><IconRefresh size={16} />再试一次</button>
+          <button type="button" className="btn ghost sm" onClick={onClose}>先回讲解</button>
+        </div>
+      </div>
+    </div>
+  ) : null;
 
   if (!total) return null;
 
@@ -79,25 +108,29 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
       <div className="quiz-topbar-inner">
         <div className="quiz-top-copy">
           <div className="quiz-kicker"><span className="quiz-kicker-dot" />{graded ? '自测结果' : '小测一下 · 可选'}</div>
-          <div className="quiz-title">{spec.meta.title}</div>
+          <div className="quiz-title" id="kq-quiz-title">{spec.meta.title}</div>
         </div>
         <button type="button" className="btn ghost sm" onClick={onClose}><IconClose size={16} />{graded ? '返回题目' : '先不做，回讲解'}</button>
       </div>
+      <div className="sr-only" style={SR_ONLY} role="status" aria-live="polite" aria-atomic="true">{liveText}</div>
     </div>
   );
 
   if (grading) {
     return (
-      <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-label="小测验">
+      <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-labelledby="kq-quiz-title" aria-busy="true">
         {head}
-        <div className="quiz-body"><div className="quiz-card card quiz-grading" tabIndex={-1}><div className="spinner" /><div className="quiz-grading-title">正在批改…</div></div></div>
+        <div className="quiz-body">
+          {errorBar}
+          <div className="quiz-card card quiz-grading" tabIndex={-1}><div className="spinner" /><div className="quiz-grading-title">正在批改…</div></div>
+        </div>
       </div>
     );
   }
 
   if (graded) {
     return (
-      <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-label="自测结果">
+      <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-labelledby="kq-quiz-title">
         {head}
         <div className="quiz-body">
           <div className={`quiz-summary card ${pct >= 85 ? 'good' : pct >= 60 ? 'mid' : 'low'}`}>
@@ -105,7 +138,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
               <div className="score-ring-inner"><span className="score-num">{pct}</span><span className="score-unit">分</span></div>
             </div>
             <div className="quiz-summary-text">
-              <div className="quiz-summary-title">{pct >= 85 ? '都答对了，不错！' : pct >= 60 ? '基本清楚，还有一点可以再看看' : '没关系，回到互动里再玩一玩'}</div>
+              <div className="quiz-summary-title">{resultTitle}</div>
               <div className="quiz-summary-sub">答对 {safeSummary.correctCount} / {safeSummary.total} 题{safeSummary.unanswered > 0 ? ` · ${safeSummary.unanswered} 题未作答` : ''}</div>
               <div className="quiz-summary-actions">
                 <button type="button" className="btn ghost" onClick={onRetake}><IconRefresh size={17} />再测一次</button>
@@ -151,9 +184,10 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
   }
 
   return (
-    <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-label="小测验">
+    <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-labelledby="kq-quiz-title">
       {head}
       <div className="quiz-body">
+        {errorBar}
         <div className="quiz-progress">
           <div className="quiz-progress-text"><b>第 {safeIdx + 1} 题</b> / 共 {total} 题</div>
           <div className="quiz-progress-bar" aria-hidden="true">
@@ -161,25 +195,27 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
           </div>
         </div>
         <div className="quiz-card card" tabIndex={-1}>
-          <div className="quiz-q-prompt"><Markdown text={q.prompt} /></div>
-          <div className="quiz-options" role="radiogroup" aria-label="选项">
+          <div className="quiz-q-prompt" id={`kq-quiz-prompt-${safeIdx}`}><Markdown text={q.prompt} /></div>
+          <div className="quiz-options" role="radiogroup" aria-labelledby={`kq-quiz-prompt-${safeIdx}`}>
             {q.options.map((o, j) => {
               const selected = val === o;
+              const tabbable = selected || (!q.options.some((opt) => val === opt) && j === 0);
               return (
                 <button
                   key={j}
                   type="button"
                   role="radio"
                   aria-checked={selected}
+                  tabIndex={tabbable ? 0 : -1}
                   className={`quiz-opt ${selected ? 'selected' : ''}`}
                   onClick={() => onAnswer(q.id, o)}
                   onKeyDown={(e) => {
-                    if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key)) return;
+                    if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End'].includes(e.key)) return;
                     e.preventDefault();
                     const dir = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : -1;
-                    const next = (j + dir + q.options.length) % q.options.length;
+                    const next = e.key === 'Home' ? 0 : e.key === 'End' ? q.options.length - 1 : (j + dir + q.options.length) % q.options.length;
                     onAnswer(q.id, q.options[next]);
-                    e.currentTarget.parentElement?.children?.[next]?.focus();
+                    e.currentTarget.parentElement?.querySelectorAll('button.quiz-opt')?.[next]?.focus();
                   }}
                 >
                   <span className="opt-letter">{String.fromCharCode(65 + j)}</span>

@@ -14,7 +14,7 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 - 在 DSH 左侧边栏注册「开窍」面板。
 - 在主区域渲染开窍的 React UI：写题目/概念/贴照片 → 生成互动课 → 拖滑块 → 问老师 → 小测 → 作业检查。
 - 提供 `kaiqiao_lesson` Agent 工具：当用户只想弄懂一道具体的题时，Agent 可以直接生成互动课；生成后告诉用户在「开窍」面板的「最近的问题」里打开。整门课/整个板块的教学请交给 dsh-Grind。
-- 课程生成、导师对话、小测批改使用 **DSH 当前配置的默认模型**（`ctx.llm` + `ctx.agentDefaultModel`），不需要单独的 `LLM_BASE_URL` / `LLM_API_KEY`。
+- 课程生成、导师对话、小测批改使用 **DSH 当前配置的默认模型**（`ctx.llm` + `ctx.agentDefaultModel`），不需要单独的 `LLM_BASE_URL` / `LLM_API_KEY`；每次请求都会重新读取当前默认选择，在 DSH 设置里切换模型/推理档位后无需重启插件。
 - 学习记录保存在 `~/.dsh/kaiqiao/`。
 - API 挂在 DSH 自己的 Web 服务下：`/api/kaiqiao/*`（`auth: 'required'`），不再占用 8787 端口。
 
@@ -35,24 +35,31 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 - 生成取消后保留题目和图片；失败/取消在首页或当前页面给出明确反馈；主页记录加载失败可重试。
 - 题目照片会先存入 DSH 附件服务，再以 `ImageBlock` 交给默认模型；不会在消息转换时被静默丢弃，附件被拒绝或服务不可用时会明确报错。
 - 调用默认模型时尊重 planner/tutor 的 `reasoning_effort`（`none` 映射为 DSH 的 `off`），避免高推理档位耗尽输出预算；模型不支持该档位时回退到最低可用档位，遇到 `max-tokens` 截断会自动提高预算重试。
-- 工具 `kaiqiao_lesson` 支持 DSH 运行取消信号（`signal`），并校验输入长度、图片 data URL 格式与大小；只做单题，不做整门课程规划。
-- API 校验：请求体大小、JSON 格式、题目/追问长度、图片格式与大小、会话 ID 白名单；删除/读取不存在的会话返回 404。
+- 默认模型动态跟随：`MODELS`、`/api/kaiqiao/health` 的 `models` 与 `llmLocal` 均按当前 selection 计算；`llmLocal` 不再依据旧 `app/.env` 的 `LLM_BASE_URL` 误报。
+- 启动去重只处理带 `instant === true` 或明确 `templateId` 的现成课记录；仅标题相同的用户自建课程不会被复用、合并或删除。
+- 取消与超时：DSH 流式/非流式调用都有插件侧 `timeoutMs` 与 `AbortSignal` 控制；`/lesson`、`/ask` 与工具在创建/保存前检查取消；DELETE 会中止并等待在途请求（有上限），并用删除墓碑阻止已删会话被迟到的保存复活（`store.saveSession` 同样拒绝已删 id）；非流式 `/ask` 也传入取消信号。
+- 工具 `kaiqiao_lesson` 支持 DSH 运行取消信号（`signal`），并校验输入长度、图片 data URL 格式与大小；调用卡片 `presentCall` 的 `rawInput` 不会带出 `imageDataUrl`；只做单题，不做整门课程规划。
+- API 校验：请求体大小、JSON 格式、题目/追问长度、图片格式与大小、会话 ID 白名单；`hint` ≤ 500 字；`varValues` 只允许当前课程 `contract.vars` 的 id 且值为有限数字；小测 `answers` 只允许题目 id、单值 ≤ 2000 字且总量 ≤ 32KB；`learnerId` 为 ≤ 64 字短字符串。超限/非法返回 400。旧的 `alt` / `previousSpec` 字段未实现，已从 API 忽略。删除/读取不存在的会话返回 404。
+- 自检接口：`POST /api/kaiqiao/selftest`，默认关闭；设置环境变量 `KAIQIAO_SELFTEST=1` 后可用，全局 10 秒最多一次。旧的无 signal `GET` 形式已移除。
 - 会话存储对 ID 做白名单校验，避免路径穿越；写文件使用临时文件 + rename。
 - 小测/结果/加载/空状态都有明确文案，避免把「没有记录」和「读不到记录」混在一起。
+- 题目照片依赖 DSH 附件服务（桌面版默认提供）；当前插件把 `attachments` 声明为必需注入，缺少该服务的自定义组合不会激活插件。
 
 ## 安装
 
 在 DSH 插件页「添加插件」填：
 
 ```text
-github:yongyih056-sudo/dsh-kaiqiao
+github:yongyih056-sudo/dsh-kaiqiao#v1.1.2
 ```
 
 或命令行：
 
 ```powershell
-dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao
+dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.1.2
 ```
+
+当前版本 `1.1.2`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
 
 装完重启 DSH（或刷新页面）。左侧边栏会出现「开窍」；如果没有，点侧边栏的 **更多** 菜单把「开窍」固定回来。
 
@@ -73,14 +80,23 @@ npm run build:client
 npm test
 ```
 
-其中 `tests/api-validation.mjs` 覆盖 API 边界与会话存储，`tests/dsh-image-messages.mjs` 用模拟的 DSH 模型/附件服务验证题目照片确实以 `ImageBlock` 进入模型请求、重试时仍保留图片、推理档位正确映射与截断重试，以及附件失败不会被静默忽略。
+测试全部使用模拟模型/附件服务，不发起真实模型调用：
+
+- `tests/api-validation.mjs`：API 边界与会话存储。
+- `tests/dsh-image-messages.mjs`：题目照片以 `ImageBlock` 进入模型请求、重试保留图片、推理档位映射与截断重试、附件失败不静默忽略。
+- `tests/calc-safety.mjs`：导师 `calc` 白名单/上限/恶意表达式回归。
+- `tests/verification.mjs`：planner 结构/表达式校验与答案启发式检查。
+- `tests/planner-retry.mjs`：校验异常转重试、答案命中时 `checks_failed`。
+- `tests/lifecycle.mjs`：动态默认模型、启动去重安全、输入边界、selftest、超时/取消、DELETE 与在途请求竞态，以及临时 fixture 的 `npm pack` 内容检查（确认 `.env`/`data`/legacy 文件不会被打包）。
+
+`npm pack --dry-run` 可用于发布前人工核对：`files` 只列出运行时路径，另有 `.npmignore` 兜底排除 `.env`、`data` 与旧版 standalone 文件。
 
 ## 与旧版的关系
 
 - 旧的 `kaiqiao` skill 已移除；本插件是它的替代品。
 - 旧的 `dsh-kaiqiao-sidebar` 插件（iframe 版）已从 profile 移除，仓库已归档。
 - 旧的 `kaiqiao-skill` 仓库已归档。
-- `app/README.md` 是早期独立运行版的说明，部分内容（8787、Express、手机扫码 relay）已不适用于现在的 DSH 插件形态。
+- `app/README.md`、`app/docs/`、`app/.env.example`、`app/package.json` 是早期独立运行版的遗留文件，部分内容（8787、Express、手机扫码 relay）已不适用于现在的 DSH 插件形态；它们保留在仓库作历史参考，但不会进入 npm tarball。
 
 ## 许可
 

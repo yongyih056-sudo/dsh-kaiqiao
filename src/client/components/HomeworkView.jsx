@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import Markdown from './Markdown.jsx';
+import NoticeBar from './NoticeBar.jsx';
 import { IconArrowLeft, IconArrowRight, IconCheck, IconClose, IconAlert, IconBulb } from './Icons.jsx';
 
 const VERDICT = {
@@ -8,17 +9,31 @@ const VERDICT = {
   unknown: { label: '没看清作答', cls: 'neutral', Icon: IconAlert },
 };
 
-export default function HomeworkView({ hw, onLesson, onHome }) {
+export default function HomeworkView({ hw, onLesson, onHome, notice, onDismissNotice, onRetryNotice, noticeBusy }) {
   const items = hw.items || [];
   const right = items.filter((i) => i.verdict === 'correct').length;
   const wrong = items.filter((i) => i.verdict === 'wrong').length;
+  const titleRef = useRef(null);
+  // Entering a homework review is a route change: move focus to its heading. If the view was
+  // re-mounted by a failed “看互动讲解”, let NoticeBar put focus on the retry action instead.
+  useEffect(() => { if (!notice) titleRef.current?.focus({ preventScroll: true }); }, []);
   return (
     <main className="hw-page">
       <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />题目</button>
+      {notice && (
+        <div className="view-notice">
+          <NoticeBar
+            notice={notice}
+            onRetry={notice.retry ? onRetryNotice : undefined}
+            retryDisabled={noticeBusy}
+            onDismiss={() => { onDismissNotice?.(); titleRef.current?.focus({ preventScroll: true }); }}
+          />
+        </div>
+      )}
       <div className="hw-head">
         <div>
           <div className="course-subject">{hw.subject || '作业检查'}</div>
-          <h1 className="hw-title">{hw.title}</h1>
+          <h1 className="hw-title" ref={titleRef} tabIndex={-1}>{hw.title}</h1>
         </div>
         <div className="hw-stats">
           <span className="pill good">对 {right} 题</span>

@@ -7,6 +7,19 @@ import { chatJson, chatStream, extractJson, MODELS, isAbortError } from '../llm.
 import { tutorMessages } from '../prompts.mjs';
 
 const ALLOWED_OPS = new Set(['setVar', 'setVars', 'calc']);
+// `calc` is model-controlled. Do not hand its expression to full mathjs: `range`,
+// `ones`, `createUnit`, matrix constructors and property access are all powerful
+// enough to exhaust memory or mutate mathjs globals. Validate the AST first and
+// keep only scalar arithmetic plus a small set of safe numeric helpers.
+const CALC_FUNCS = new Set(['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'abs', 'min', 'max', 'round', 'floor', 'ceil', 'pow', 'log', 'exp', 'sign', 'hypot']);
+const CALC_CONSTS = new Set(['pi', 'PI', 'E']);
+const CALC_OPS = new Set(['+', '-', '*', '/', '%', '^', 'unaryMinus', 'unaryPlus']);
+const CALC_BAD_NAMES = new Set(['__proto__', 'prototype', 'constructor', 'toString', 'valueOf', 'hasOwnProperty', 'isPrototypeOf', 'propertyIsEnumerable', 'toLocaleString', '__defineGetter__', '__defineSetter__', '__lookupGetter__', '__lookupSetter__']);
+const CALC_MAX_EXPRS = 8;
+const CALC_MAX_TOTAL = 16;
+const CALC_MAX_LEN = 240;
+const CALC_MAX_LITERAL = 1e6;
+const CALC_MAX_RESULT = 1e12;
 
 function stateText(design, vars) {
   const defs = design.contract?.vars || [];
@@ -21,14 +34,82 @@ function stateText(design, vars) {
   return lines.length ? lines.join('\n') : '（页面没有上报变量）';
 }
 
-function safeEval(exprs, scope) {
+function calcScope(scope) {
+  // mathjs' evaluator accepts plain objects or Maps, not null-prototype objects.
+  // Dangerous keys are filtered below before assignment.
+  const out = {};
+  let count = 0;
+  for (const [name, raw] of Object.entries(scope || {})) {
+    if (count >= 32) break;
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,31}$/.test(name)) continue;
+    if (CALC_FUNCS.has(name) || CALC_CONSTS.has(name) || CALC_BAD_NAMES.has(name)) continue;
+    const value = Number(raw);
+    if (!Number.isFinite(value)) continue;
+    out[name] = value;
+    count++;
+  }
+  return out;
+}
+
+function checkCalcAst(node, vars, depth = 0) {
+  if (!node || depth > 40) return 'expression is too complex';
+  switch (node.type) {
+    case 'ConstantNode':
+      if (typeof node.value !== 'number' || !Number.isFinite(node.value)) return 'only finite numbers are allowed';
+      if (Math.abs(node.value) > CALC_MAX_LITERAL) return 'number literal is too large';
+      return null;
+    case 'SymbolNode':
+      if (CALC_CONSTS.has(node.name)) return null;
+      if (vars.has(node.name) && !CALC_BAD_NAMES.has(node.name)) return null;
+      return `unsupported name "${node.name}"`;
+    case 'ParenthesisNode':
+      return checkCalcAst(node.content, vars, depth + 1);
+    case 'OperatorNode': {
+      if (!CALC_OPS.has(node.fn) && !CALC_OPS.has(node.op)) return `unsupported operator "${node.op || node.fn}"`;
+      for (const arg of node.args || []) {
+        const err = checkCalcAst(arg, vars, depth + 1);
+        if (err) return err;
+      }
+      return null;
+    }
+    case 'FunctionNode': {
+      const name = node.fn?.name || node.name;
+      if (!CALC_FUNCS.has(name)) return `unsupported function "${name || '?'}"`;
+      if (!Array.isArray(node.args) || node.args.length === 0) return 'empty function call';
+      for (const arg of node.args) {
+        const err = checkCalcAst(arg, vars, depth + 1);
+        if (err) return err;
+      }
+      return null;
+    }
+    default:
+      return `unsupported syntax "${node.type}"`;
+  }
+}
+
+export function safeEval(exprs, scope) {
   const out = [];
-  for (const e of exprs || []) {
+  const vars = calcScope(scope);
+  const varNames = new Set(Object.keys(vars));
+  const list = Array.isArray(exprs) ? exprs.slice(0, CALC_MAX_EXPRS) : [];
+  if (Array.isArray(exprs) && exprs.length > CALC_MAX_EXPRS) out.push({ error: 'too many expressions' });
+  for (const raw of list) {
+    const expr = String(raw ?? '');
+    if (!expr.trim()) { out.push({ expr, error: 'empty expression' }); continue; }
+    if (expr.length > CALC_MAX_LEN) { out.push({ expr: expr.slice(0, 80), error: 'expression is too long' }); continue; }
+    let ast;
+    try { ast = math.parse(expr); } catch { out.push({ expr, error: 'invalid expression' }); continue; }
+    const bad = checkCalcAst(ast, varNames);
+    if (bad) { out.push({ expr, error: bad }); continue; }
     try {
-      const v = math.evaluate(String(e), scope);
-      out.push({ expr: e, value: typeof v === 'number' ? Math.round(v * 1e6) / 1e6 : v });
-    } catch (err) {
-      out.push({ expr: e, error: err.message });
+      const value = ast.compile().evaluate(vars);
+      if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > CALC_MAX_RESULT) {
+        out.push({ expr, error: 'result is not a finite number' });
+        continue;
+      }
+      out.push({ expr, value: Math.round(value * 1e6) / 1e6 });
+    } catch {
+      out.push({ expr, error: 'calculation failed' });
     }
   }
   return out;
@@ -127,11 +208,15 @@ export async function tutorReply({ design, varValues, history, message, quizSumm
     } else {
       parsed = res.json && typeof res.json === 'object' ? res.json : { reply: raw };
     }
-    const actions = Array.isArray(parsed.actions) ? parsed.actions.filter((a) => a && ALLOWED_OPS.has(a.op)) : [];
-    const calc = actions.filter((a) => a.op === 'calc');
+    const actions = Array.isArray(parsed.actions) ? parsed.actions.filter((a) => a && ALLOWED_OPS.has(a.op)).slice(0, 8) : [];
+    const calc = actions.filter((a) => a.op === 'calc').slice(0, 4);
     if (calc.length === 0) { parsed.actions = actions; break; }
     const scope = { ...(varValues || {}) };
-    const results = calc.flatMap((a) => safeEval(a.exprs, scope));
+    const results = [];
+    for (const action of calc) {
+      if (results.length >= CALC_MAX_TOTAL) break;
+      results.push(...safeEval(action.exprs, scope).slice(0, CALC_MAX_TOTAL - results.length));
+    }
     messages = [
       ...messages,
       { role: 'assistant', content: raw },
