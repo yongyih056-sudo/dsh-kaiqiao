@@ -640,9 +640,9 @@ try {
   });
 
   // ---------- 9. Package manifest + real npm pack fixture ----------
-  await test('package.json declares 1.1.2, engines.dsh and runtime-only files', async () => {
+  await test('package.json declares 1.1.3, engines.dsh and runtime-only files', async () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
-    assert.equal(pkg.version, '1.1.2');
+    assert.equal(pkg.version, '1.1.3');
     assert.equal(pkg.engines?.dsh, '^0.4.0-rc.1');
     assert.equal(pkg.files.includes('app'), false, 'must not pack the whole app directory');
     assert.equal(pkg.files.includes('tests'), false);
@@ -650,8 +650,8 @@ try {
     assert.ok(pkg.files.includes('app/server/**'));
     assert.ok(fs.existsSync(path.join(root, '.npmignore')), '.npmignore must exist');
     const lock = JSON.parse(fs.readFileSync(path.join(root, 'package-lock.json'), 'utf8'));
-    assert.equal(lock.version, '1.1.2');
-    assert.equal(lock.packages?.['']?.version, '1.1.2');
+    assert.equal(lock.version, '1.1.3');
+    assert.equal(lock.packages?.['']?.version, '1.1.3');
   });
 
   await test('npm pack fixture with app/.env and app/data never ships secrets, data or legacy files', async () => {
@@ -684,7 +684,7 @@ try {
     const parsed = JSON.parse(raw.slice(start, end + 1));
     const pack = Array.isArray(parsed) ? parsed[0] : parsed;
     const paths = pack.files.map((f) => f.path);
-    assert.equal(pack.version, '1.1.2');
+    assert.equal(pack.version, '1.1.3');
     assert.equal(paths.some((p) => p === '.env' || p.endsWith('/.env')), false, 'no .env may be packed');
     assert.equal(paths.some((p) => p.includes('/data/') || p.startsWith('data/')), false, 'no data dir may be packed');
     assert.equal(paths.some((p) => p.startsWith('app/docs/') || p === 'app/README.md' || p === 'app/package.json' || p === 'app/.env.example'), false, 'no legacy app docs/config may be packed');

@@ -23,7 +23,7 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 视觉和交互向 dsh-Grind 看齐，同时保留开窍自己的学习产品识别：
 
 - **宿主主题**：颜色、字体、阴影、圆角使用 `--dsw-alias-*` / `--dsw-static-deepseek-*` 等 DSH 主题变量，并支持深色模式。
-- **主页**：一个抬起的出题卡（26px 圆角、输入 17px、hover/focus 反馈）、「接着上次」继续行、带封面的「试试这些题」与「最近的问题」。
+- **主页**：一个抬起的出题卡（26px 圆角、输入 17px、hover/focus 反馈）、「接着上次」继续行与带封面的「最近的问题」。
 - **课程页**：左侧互动图 + 讲解与答案卡，右侧问老师；窄容器下问老师变为底部抽屉，题目操作条固定在面板底部。
 - **小测**：面板内独立覆盖层，选项键盘方向键切换、焦点陷阱、Esc 关闭并把焦点还给触发按钮。
 - **响应式**：使用容器查询（`@container kaiqiao-root` / `kaiqiao-home`），跟随 DSH 主面板宽度而不是整个窗口宽度。
@@ -50,16 +50,16 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 在 DSH 插件页「添加插件」填：
 
 ```text
-github:yongyih056-sudo/dsh-kaiqiao#v1.1.2
+github:yongyih056-sudo/dsh-kaiqiao#v1.1.3
 ```
 
 或命令行：
 
 ```powershell
-dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.1.2
+dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.1.3
 ```
 
-当前版本 `1.1.2`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
+当前版本 `1.1.3`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
 
 装完重启 DSH（或刷新页面）。左侧边栏会出现「开窍」；如果没有，点侧边栏的 **更多** 菜单把「开窍」固定回来。
 

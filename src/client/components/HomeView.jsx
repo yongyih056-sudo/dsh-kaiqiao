@@ -9,13 +9,13 @@ function toneOf(title) {
   return TONES[h % TONES.length];
 }
 
-function Shelf({ title, items, kind, onOpen, onDelete, empty, error, onRetry }) {
+function Shelf({ title, items, onOpen, onDelete, empty, error, onRetry }) {
   const [confirmId, setConfirmId] = useState(null);
   const keepRef = useRef(null);
   const returnFocusRef = useRef(null);
   const pendingDeleteRef = useRef(null);
-  const openId = (id) => `kq-shelf-open-${kind}-${id}`;
-  const deleteId = (id) => `kq-shelf-delete-${kind}-${id}`;
+  const openId = (id) => `kq-shelf-open-${id}`;
+  const deleteId = (id) => `kq-shelf-delete-${id}`;
 
   // When the delete button is replaced by “确认删除 / 保留”, land focus on the safe choice (保留).
   // Cancelling returns focus to the delete button that was just replaced.
@@ -26,7 +26,7 @@ function Shelf({ title, items, kind, onOpen, onDelete, empty, error, onRetry }) 
       returnFocusRef.current = null;
       document.getElementById(deleteId(id))?.focus();
     }
-  }, [confirmId, kind]);
+  }, [confirmId]);
 
   // After a successful delete the card disappears: move focus to the next card, or the composer
   // when the shelf is now empty, so keyboard users never fall back to <body>.
@@ -38,7 +38,7 @@ function Shelf({ title, items, kind, onOpen, onDelete, empty, error, onRetry }) 
     const next = items[Math.min(pending.idx, items.length - 1)];
     const target = next ? document.getElementById(openId(next.id)) : null;
     (target || document.getElementById('kq-question'))?.focus();
-  }, [items, kind]);
+  }, [items]);
 
   const cancelConfirm = () => { returnFocusRef.current = confirmId; setConfirmId(null); };
   const handleDelete = async (id) => {
@@ -90,39 +90,35 @@ function Shelf({ title, items, kind, onOpen, onDelete, empty, error, onRetry }) 
         {items.map((item) => {
           const id = item.id;
           const confirming = confirmId === id;
-          const meta = kind === 'library'
-            ? '现成互动课'
-            : item.kind === 'homework'
-              ? '作业检查'
-              : item.graded
-                ? `已测 ${Math.round((item.score || 0) * 100)} 分`
-                : '可继续';
+          const meta = item.kind === 'homework'
+            ? '作业检查'
+            : item.graded
+              ? `已测 ${Math.round((item.score || 0) * 100)} 分`
+              : '可继续';
           return (
-            <article key={id} className={`shelf-card ${kind === 'library' ? 'is-library' : 'is-session'}`}>
+            <article key={id} className="shelf-card is-session">
               <button id={openId(id)} type="button" className="shelf-open" onClick={() => onOpen(item)}>
                 <span className={`shelf-cover tone-${toneOf(item.title)}`} aria-hidden="true">
-                  <span className="shelf-cover-glyph">{kind === 'library' ? '题' : '记'}</span>
+                  <span className="shelf-cover-glyph">记</span>
                 </span>
                 <span className="shelf-copy">
-                  <span className="shelf-subject">{item.subject || (kind === 'library' ? '现成题' : '学习记录')}</span>
+                  <span className="shelf-subject">{item.subject || '学习记录'}</span>
                   <span className="shelf-name">{item.title}</span>
                   <span className="shelf-meta">{meta}</span>
                 </span>
               </button>
-              {kind === 'session' && (
-                confirming ? (
-                  <div
-                    className="shelf-confirm"
-                    role="group"
-                    aria-label={`确认删除 ${item.title}`}
-                    onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelConfirm(); } }}
-                  >
-                    <button type="button" className="btn danger sm" onClick={() => handleDelete(id)}>确认删除</button>
-                    <button ref={keepRef} type="button" className="btn ghost sm" onClick={cancelConfirm}>保留</button>
-                  </div>
-                ) : (
-                  <button id={deleteId(id)} type="button" className="shelf-delete" onClick={() => setConfirmId(id)} aria-label={`删除 ${item.title}`} title="删除这条记录"><IconTrash size={15} /></button>
-                )
+              {confirming ? (
+                <div
+                  className="shelf-confirm"
+                  role="group"
+                  aria-label={`确认删除 ${item.title}`}
+                  onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelConfirm(); } }}
+                >
+                  <button type="button" className="btn danger sm" onClick={() => handleDelete(id)}>确认删除</button>
+                  <button ref={keepRef} type="button" className="btn ghost sm" onClick={cancelConfirm}>保留</button>
+                </div>
+              ) : (
+                <button id={deleteId(id)} type="button" className="shelf-delete" onClick={() => setConfirmId(id)} aria-label={`删除 ${item.title}`} title="删除这条记录"><IconTrash size={15} /></button>
               )}
             </article>
           );
@@ -153,7 +149,7 @@ export default function HomeView({
   onPickFileClick, onPasteFile, onCamera, visualize, onVisualize, isMobile, notice, onDismissNotice, onRetryPhoto,
   onRetryNotice,
   loading, sessions, sessionsLoaded, sessionsError, onRetrySessions,
-  library, libraryError, onRetryLibrary, onOpenCourse, onDeleteCourse,
+  onOpenCourse, onDeleteCourse,
 }) {
   const [attachOpen, setAttachOpen] = useState(false);
   const attachRef = useRef(null);
@@ -274,17 +270,8 @@ export default function HomeView({
         <Resume item={resume} onOpen={onOpenCourse} />
 
         <Shelf
-          title="试试这些题"
-          items={library || []}
-          kind="library"
-          onOpen={(item) => onOpenCourse({ ...item, _type: 'library' })}
-          error={libraryError}
-          onRetry={onRetryLibrary}
-        />
-        <Shelf
           title="最近的问题"
           items={sessions || []}
-          kind="session"
           onOpen={onOpenCourse}
           onDelete={onDeleteCourse}
           error={sessionsError}

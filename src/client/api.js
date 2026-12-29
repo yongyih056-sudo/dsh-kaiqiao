@@ -255,9 +255,6 @@ export async function deleteSession(id) {
   return requestJson(`/api/kaiqiao/sessions/${id}`, { method: 'DELETE', timeoutMs: 15000 });
 }
 
-export async function getLibrary() {
-  return requestJson('/api/kaiqiao/library', { timeoutMs: 15000 });
-}
 
 /** Read an image File into a downscaled data URL (max 1280px) to keep requests small. */
 export function fileToDataUrl(file, maxSide = 1280) {

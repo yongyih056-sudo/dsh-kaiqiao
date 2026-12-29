@@ -7,7 +7,7 @@ import QuizOverlay from './components/QuizOverlay.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { BrandMark } from './components/Icons.jsx';
 import {
-  askStream, deleteSession, fileToDataUrl, getLibrary, getSession,
+  askStream, deleteSession, fileToDataUrl, getSession,
   grade, listSessions, resetQuiz, startLesson,
 } from './api.js';
 import { checkImageQuality } from './lib/image-quality.js';
@@ -39,8 +39,6 @@ export default function App() {
   const [sessions, setSessions] = useState([]);
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [sessionsError, setSessionsError] = useState(null);
-  const [library, setLibrary] = useState([]);
-  const [libraryError, setLibraryError] = useState(null);
 
   const [text, setText] = useState('');
   const [image, setImage] = useState(null);
@@ -80,7 +78,6 @@ export default function App() {
   const quizReqRef = useRef(0);
   const pickReqRef = useRef(0);
   const sessionsReqRef = useRef(0);
-  const libraryReqRef = useRef(0);
   const textRef = useRef('');
   const imageRef = useRef(null);
   const noticeRef = useRef(null);
@@ -105,19 +102,6 @@ export default function App() {
       setSessionsError(e?.message || '暂时读不到记录');
     } finally {
       if (req === sessionsReqRef.current) setSessionsLoaded(true);
-    }
-  }, []);
-
-  const loadLibrary = useCallback(async () => {
-    const req = ++libraryReqRef.current;
-    try {
-      const r = await getLibrary();
-      if (req !== libraryReqRef.current) return;
-      setLibrary(r.items || []);
-      setLibraryError(null);
-    } catch (e) {
-      if (req !== libraryReqRef.current) return;
-      setLibraryError(e?.message || '暂时读不到示例');
     }
   }, []);
 
@@ -180,8 +164,7 @@ export default function App() {
 
   useEffect(() => {
     refreshSessions();
-    loadLibrary();
-  }, [refreshSessions, loadLibrary]);
+  }, [refreshSessions]);
 
   useEffect(() => () => {
     abortRef.current?.abort();
@@ -330,13 +313,7 @@ export default function App() {
   };
 
   const openCourse = (c) => {
-    if (c._type === 'library' || c.question) {
-      // Do not clobber the composer while a photo is still being processed or a lesson is starting.
-      if (imageBusy || loadingSession || abortRef.current) return;
-      setText(c.question);
-      start({ input: c.question });
-    }
-    else openSession(c.id);
+    if (c?.id) openSession(c.id);
   };
 
   const deleteCourse = async (id) => {
@@ -590,9 +567,6 @@ export default function App() {
                 sessionsLoaded={sessionsLoaded}
                 sessionsError={sessionsError}
                 onRetrySessions={refreshSessions}
-                library={library}
-                libraryError={libraryError}
-                onRetryLibrary={loadLibrary}
                 onOpenCourse={openCourse}
                 onDeleteCourse={deleteCourse}
               />
