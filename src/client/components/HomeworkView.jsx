@@ -14,7 +14,7 @@ export default function HomeworkView({ hw, onLesson, onHome }) {
   const wrong = items.filter((i) => i.verdict === 'wrong').length;
   return (
     <main className="hw-page">
-      <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />全部课程</button>
+      <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />题目</button>
       <div className="hw-head">
         <div>
           <div className="course-subject">{hw.subject || '作业检查'}</div>

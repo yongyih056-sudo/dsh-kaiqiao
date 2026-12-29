@@ -1,9 +1,9 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { evalExpr, fmtNum } from '../lib/expr.js';
 
-const COLORS = { primary: '#3a6ee0', accent: '#dd5a35', blue: '#3060cc', green: '#1f8a45', amber: '#b57305', red: '#d92d20', violet: '#9444b5', ink: '#0f1115', muted: '#61666b' };
+const COLORS = { primary: 'var(--primary)', accent: 'var(--accent)', blue: 'var(--info)', green: 'var(--ok)', amber: 'var(--warn)', red: 'var(--bad)', violet: 'var(--violet)', ink: 'var(--ink)', muted: 'var(--muted)' };
 const colorOf = (c, fallback = 'primary') => COLORS[c] || (typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c) ? c : COLORS[fallback]);
-const INK = '#0f1115', MUTED = '#61666b', PAPER = '#ffffff', GRID = '#e6e9f0', AXIS = '#2b3038';
+const INK = 'var(--ink)', MUTED = 'var(--muted)', PAPER = 'var(--surface)', GRID = 'var(--line)', AXIS = 'var(--ink-2)';
 
 function niceTicks(min, max, count = 6) {
   const span = max - min; if (!(span > 0)) return [min];
@@ -140,7 +140,7 @@ function CoordinatePlane({ config, values, w }) {
   return (
     <svg className="vf-svg" viewBox={`0 0 ${W} ${H}`} role="img" aria-label={config.aria || '坐标系互动图'}>
       <defs><clipPath id={`vfclip-${uid}`}><rect x={L} y={T} width={W - L - R} height={H - T - B} /></clipPath></defs>
-      <rect x={L} y={T} width={W - L - R} height={H - T - B} rx="12" fill={PAPER} stroke="#e6e9f0" />
+      <rect x={L} y={T} width={W - L - R} height={H - T - B} rx="12" fill={PAPER} stroke={GRID} />
       {xt.map((v, i) => <line key={`gx${i}`} x1={sx(v)} y1={T} x2={sx(v)} y2={H - B} stroke={GRID} strokeWidth="1" />)}
       {yt.map((v, i) => <line key={`gy${i}`} x1={L} y1={sy(v)} x2={W - R} y2={sy(v)} stroke={GRID} strokeWidth="1" />)}
       {x0 <= 0 && x1 >= 0 && <line x1={sx(0)} y1={T} x2={sx(0)} y2={H - B} stroke={AXIS} strokeWidth="1.8" />}

@@ -14,6 +14,13 @@ const SESSIONS_DIR = path.join(DATA_DIR, 'sessions');
 fs.mkdirSync(SESSIONS_DIR, { recursive: true });
 
 const cache = new Map();
+const ID_RE = /^[A-Za-z0-9_-]{1,80}$/;
+
+function sessionFile(id) {
+  const key = String(id || '');
+  if (!ID_RE.test(key)) return null;
+  return path.join(SESSIONS_DIR, `${key}.json`);
+}
 
 export function newId() {
   return 's' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex');
@@ -63,8 +70,9 @@ export function createSession(data) {
 }
 
 export function getSession(id) {
+  const file = sessionFile(id);
+  if (!file) return null;
   if (cache.has(id)) return cache.get(id);
-  const file = path.join(SESSIONS_DIR, `${id}.json`);
   if (!fs.existsSync(file)) return null;
   try {
     const s = JSON.parse(fs.readFileSync(file, 'utf8'));
@@ -78,7 +86,8 @@ export function getSession(id) {
 export function saveSession(session) {
   session.updatedAt = new Date().toISOString();
   cache.set(session.id, session);
-  const file = path.join(SESSIONS_DIR, `${session.id}.json`);
+  const file = sessionFile(session.id);
+  if (!file) throw new Error('Invalid session id.');
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(session, null, 2));
   fs.renameSync(tmp, file);
@@ -116,6 +125,8 @@ export function listSessions(limit = 100) {
 
 export function deleteSession(id) {
   cache.delete(id);
-  const file = path.join(SESSIONS_DIR, `${id}.json`);
+  const file = sessionFile(id);
+  if (!file) return false;
   if (fs.existsSync(file)) fs.unlinkSync(file);
+  return true;
 }

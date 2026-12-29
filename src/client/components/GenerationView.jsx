@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { IconClose, IconCheck, IconCamera, IconBulb, IconPencil, IconPlay, IconShield } from './Icons.jsx';
+import { IconClose, IconCheck, IconCamera, IconBulb, IconShield } from './Icons.jsx';
 
 const STEPS = [
   { key: 'read', label: '读懂题目', desc: '看清题目和已知条件', Icon: IconCamera },
@@ -41,7 +41,7 @@ export default function GenerationView({ job, onCancel }) {
           {job.image && <img src={job.image} alt="题目照片" />}
           <div className="gen-q-text">{job.input ? `“${job.input.length > 120 ? job.input.slice(0, 120) + '…' : job.input}”` : '（根据题目照片）'}</div>
         </div>
-        <div className="gen-progress" aria-hidden="true"><span style={{ width: `${[8, 52, 92][cur] || 8}%` }} /></div>
+        <div className="gen-progress" role="progressbar" aria-label="生成进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={[8, 52, 92][cur] || 8}><span style={{ width: `${[8, 52, 92][cur] || 8}%` }} /></div>
         <ol className="gen-steps">
           {STEPS.map((s, i) => {
             const state = i < cur ? 'done' : i === cur ? 'now' : 'todo';
@@ -59,7 +59,7 @@ export default function GenerationView({ job, onCancel }) {
         </ol>
         <div className="gen-foot">
           <div className="gen-time"><span className="gen-clock">已用时 {fmtElapsed(elapsed)}</span><span className="gen-tip">{slow ? '模型正在组织内容，通常几十秒；可以随时取消' : '通常几十秒，题目越具体越快'}</span></div>
-          <button type="button" className="btn ghost" onClick={onCancel}><IconClose size={17} />取消</button>
+          <button type="button" className="btn ghost" onClick={onCancel} autoFocus><IconClose size={17} />取消</button>
         </div>
       </div>
     </main>

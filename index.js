@@ -18,7 +18,7 @@ export async function apply(ctx) {
 
   const tool = {
     name: 'kaiqiao_lesson',
-    description: 'Generate an interactive KaiQiao lesson for one specific problem or concept. Use when the user asks to visualize or explain a single problem, not for a whole course. Returns a session id; tell the user to open the KaiQiao panel and find it under 最近的问题.',
+    description: 'Generate an interactive KaiQiao lesson for one specific problem or concept. Use when the user asks to visualize or explain a single problem, a single concept, or one photo of a problem. Do not use for whole-course planning or multi-topic teaching (dsh-Grind covers that). Returns a session id; tell the user to open the KaiQiao panel and find it under 最近的问题.',
     parameters: {
       type: 'object',
       properties: {
@@ -33,17 +33,23 @@ export async function apply(ctx) {
       render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
     },
     presentCall: (args) => ({ card: 'generic', title: 'KaiQiao lesson', kind: 'other', rawInput: args }),
-    execute: async (raw) => {
+    execute: async (raw, exec) => {
       const input = String(raw?.input || '').trim();
       const imageDataUrl = typeof raw?.imageDataUrl === 'string' ? raw.imageDataUrl : undefined;
       if (!input && !imageDataUrl) throw new Error('Provide input or imageDataUrl.');
+      if (input.length > 20000) throw new Error('The problem description is too long; please keep it under 20,000 characters.');
+      if (imageDataUrl !== undefined) {
+        if (!/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageDataUrl)) throw new Error('imageDataUrl must be a base64 image data URL (PNG, JPEG, WebP or GIF).');
+        if (imageDataUrl.length > 12 * 1024 * 1024) throw new Error('The image is too large; please provide a smaller photo.');
+      }
       const visualize = raw?.visualize !== false;
-      const planned = await planLesson({ input, imageDataUrl, visualize });
+      const signal = exec?.signal;
+      const planned = await planLesson({ input, imageDataUrl, visualize, signal });
       if (planned.kind === 'none') {
         return { ok: true, kind: 'none', message: planned.note || 'No problem found.' };
       }
       if (planned.kind === 'homework') {
-        const homework = await checkHomework({ input, imageDataUrl, questions: planned.questions });
+        const homework = await checkHomework({ input, imageDataUrl, questions: planned.questions, signal });
         const session = createSession({
           kind: 'homework', title: homework.title || '作业检查', subject: homework.subject || '', input,
           hasImage: Boolean(imageDataUrl), learnerId: 'default', homework, messages: [],
@@ -73,7 +79,7 @@ export async function apply(ctx) {
       name: 'kaiqiao:protocol',
       order: 660,
       interpolate: false,
-      text: () => '开窍（KaiQiao）是具体题目的形象化辅导插件。当用户想把一道具体的题、一个卡住的概念或一张题目照片变成可动手的互动讲解时，可以调用 kaiqiao_lesson 工具生成互动课；生成后告诉用户在左侧「开窍」面板的「最近的问题」里打开。开窍只做单题/单概念的互动讲解，不替代 dsh-Grind 的整门课程教学。',
+      text: () => '开窍（KaiQiao）是具体题目的形象化辅导插件，和 dsh-Grind 是姊妹项目：开窍负责一道题/一个概念，dsh-Grind 负责整门课/整个板块。当用户想把一道具体的题、一个卡住的概念或一张题目照片变成可动手的互动讲解时，可以调用 kaiqiao_lesson 工具生成互动课；生成后告诉用户在左侧「开窍」面板的「最近的问题」里打开。如果用户要系统学一整门课或一个板块，不要调用 kaiqiao_lesson，请引导使用 dsh-Grind。',
     }));
   };
   const systemPrompt = ctx.get('systemPrompt');

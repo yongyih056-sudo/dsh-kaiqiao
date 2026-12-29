@@ -8,6 +8,9 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
   const firstUnanswered = () => { const i = questions.findIndex((q) => String(answers?.[q.id] ?? '').trim() === ''); return i < 0 ? 0 : i; };
   const [idx, setIdx] = useState(firstUnanswered);
   const overlayRef = useRef(null);
+  const onCloseRef = useRef(onClose);
+  const prevIdxRef = useRef(idx);
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -16,10 +19,48 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
   }, []);
   useEffect(() => { overlayRef.current?.scrollTo({ top: 0 }); }, [graded, idx]);
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onClose(); };
+    const el = overlayRef.current;
+    if (!el) return undefined;
+    const prev = document.activeElement;
+    const focusables = () => Array.from(el.querySelectorAll('button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'))
+      .filter((node) => node.getClientRects().length > 0);
+    const initial = el.querySelector('button.quiz-opt') || el.querySelector('.quiz-summary-actions .btn') || el.querySelector('.quiz-topbar .btn') || focusables()[0];
+    if (initial) initial.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onCloseRef.current?.();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      if (!el.contains(document.activeElement)) return;
+      const list = focusables();
+      if (!list.length) { e.preventDefault(); return; }
+      const firstEl = list[0];
+      const lastEl = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === firstEl) { e.preventDefault(); lastEl.focus(); }
+      else if (!e.shiftKey && document.activeElement === lastEl) { e.preventDefault(); firstEl.focus(); }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) prev.focus();
+    };
+  }, []);
+  useEffect(() => {
+    const el = overlayRef.current;
+    if (!el || el.contains(document.activeElement)) return;
+    const target = grading
+      ? el.querySelector('.quiz-card')
+      : el.querySelector('button.quiz-opt, .quiz-summary-actions .btn, .quiz-topbar .btn') || el.querySelector('button');
+    if (target) target.focus();
+  }, [graded, grading, idx]);
+  useEffect(() => {
+    if (prevIdxRef.current === idx) return;
+    prevIdxRef.current = idx;
+    if (grading || graded) return;
+    overlayRef.current?.querySelector('button.quiz-opt')?.focus();
+  }, [idx, grading, graded]);
 
   const total = questions.length;
   const answeredCount = questions.filter((q) => String(answers?.[q.id] ?? '').trim() !== '').length;
@@ -28,7 +69,8 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
   const val = q ? (answers?.[q.id] ?? '') : '';
   const currentAnswered = String(val).trim() !== '';
   const isLast = safeIdx === total - 1;
-  const pct = summary ? Math.round((summary.score || 0) * 100) : 0;
+  const safeSummary = summary || { score: 0, correctCount: 0, total, unanswered: 0 };
+  const pct = Math.round((safeSummary.score || 0) * 100);
 
   if (!total) return null;
 
@@ -39,7 +81,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
           <div className="quiz-kicker"><span className="quiz-kicker-dot" />{graded ? '自测结果' : '小测一下 · 可选'}</div>
           <div className="quiz-title">{spec.meta.title}</div>
         </div>
-        <button type="button" className="btn ghost sm" onClick={onClose}><IconClose size={16} />{graded ? '返回课程' : '先不做，返回课程'}</button>
+        <button type="button" className="btn ghost sm" onClick={onClose}><IconClose size={16} />{graded ? '返回题目' : '先不做，回讲解'}</button>
       </div>
     </div>
   );
@@ -48,7 +90,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
     return (
       <div className="quiz-overlay" ref={overlayRef} role="dialog" aria-modal="true" aria-label="小测验">
         {head}
-        <div className="quiz-body"><div className="quiz-card card quiz-grading"><div className="spinner" /><div className="quiz-grading-title">正在批改…</div></div></div>
+        <div className="quiz-body"><div className="quiz-card card quiz-grading" tabIndex={-1}><div className="spinner" /><div className="quiz-grading-title">正在批改…</div></div></div>
       </div>
     );
   }
@@ -64,7 +106,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
             </div>
             <div className="quiz-summary-text">
               <div className="quiz-summary-title">{pct >= 85 ? '都答对了，不错！' : pct >= 60 ? '基本清楚，还有一点可以再看看' : '没关系，回到互动里再玩一玩'}</div>
-              <div className="quiz-summary-sub">答对 {summary.correctCount} / {summary.total} 题{summary.unanswered > 0 ? ` · ${summary.unanswered} 题未作答` : ''}</div>
+              <div className="quiz-summary-sub">答对 {safeSummary.correctCount} / {safeSummary.total} 题{safeSummary.unanswered > 0 ? ` · ${safeSummary.unanswered} 题未作答` : ''}</div>
               <div className="quiz-summary-actions">
                 <button type="button" className="btn ghost" onClick={onRetake}><IconRefresh size={17} />再测一次</button>
               </div>
@@ -118,13 +160,28 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
             {questions.map((qq, i) => <span key={qq.id} className={`seg ${i === safeIdx ? 'now' : ''} ${String(answers?.[qq.id] ?? '').trim() !== '' ? 'done' : ''}`} />)}
           </div>
         </div>
-        <div className="quiz-card card">
+        <div className="quiz-card card" tabIndex={-1}>
           <div className="quiz-q-prompt"><Markdown text={q.prompt} /></div>
           <div className="quiz-options" role="radiogroup" aria-label="选项">
             {q.options.map((o, j) => {
               const selected = val === o;
               return (
-                <button key={j} type="button" role="radio" aria-checked={selected} className={`quiz-opt ${selected ? 'selected' : ''}`} onClick={() => onAnswer(q.id, o)}>
+                <button
+                  key={j}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  className={`quiz-opt ${selected ? 'selected' : ''}`}
+                  onClick={() => onAnswer(q.id, o)}
+                  onKeyDown={(e) => {
+                    if (!['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key)) return;
+                    e.preventDefault();
+                    const dir = (e.key === 'ArrowDown' || e.key === 'ArrowRight') ? 1 : -1;
+                    const next = (j + dir + q.options.length) % q.options.length;
+                    onAnswer(q.id, q.options[next]);
+                    e.currentTarget.parentElement?.children?.[next]?.focus();
+                  }}
+                >
                   <span className="opt-letter">{String.fromCharCode(65 + j)}</span>
                   <span className="opt-text">{o}</span>
                   {selected && <span className="opt-mark ok"><IconCheck size={17} /></span>}
@@ -135,7 +192,7 @@ export default function QuizOverlay({ spec, answers, onAnswer, onClose, onSubmit
         </div>
         <div className="quiz-nav">
           <button type="button" className="btn ghost" onClick={() => setIdx(Math.max(0, safeIdx - 1))} disabled={safeIdx === 0}><IconArrowLeft size={17} />上一题</button>
-          <div className="quiz-nav-hint">{!currentAnswered ? '选一个答案就能继续' : isLast && answeredCount < total ? `还有 ${total - answeredCount} 题没选` : isLast ? '可以提交了' : ''}</div>
+          <div className="quiz-nav-hint" role="status" aria-live="polite">{!currentAnswered ? '选一个答案就能继续' : isLast && answeredCount < total ? `还有 ${total - answeredCount} 题没选` : isLast ? '可以提交了' : ''}</div>
           {isLast ? (
             <button type="button" className="btn primary" onClick={onSubmit} disabled={!currentAnswered || answeredCount < total || grading}><IconCheck size={18} />提交</button>
           ) : (

@@ -14,6 +14,14 @@ function get(path, handler) { routes.push({ method: 'GET', path, handler }); }
 function post(path, handler) { routes.push({ method: 'POST', path, handler }); }
 function del(path, handler) { routes.push({ method: 'DELETE', path, handler }); }
 
+const MAX_INPUT = 20000;
+const MAX_MESSAGE = 8000;
+const MAX_IMAGE = 12 * 1024 * 1024;
+const IMAGE_RE = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+function badImage(value) {
+  return value !== undefined && (typeof value !== 'string' || !IMAGE_RE.test(value) || value.length > MAX_IMAGE);
+}
+
 // ---------- speed: instant cache of already-generated lessons ----------
 const lessonCache = new Map(); // normalized question + level -> session id
 function cacheKey(text, visualize = true) { return (visualize === false ? 't:' : 'v:') + normalizeQuestion(text); }
@@ -92,6 +100,12 @@ post('/api/kaiqiao/lesson', async (req, res) => {
   const text = String(input || '').trim();
   if (!text && !imageDataUrl) {
     return res.status(400).json({ error: '请先写下一个问题，或上传一张题目照片。', code: 'empty_input' });
+  }
+  if (text.length > MAX_INPUT) {
+    return res.status(400).json({ error: `题目太长了，请精简到 ${MAX_INPUT} 字以内。`, code: 'input_too_long' });
+  }
+  if (badImage(imageDataUrl)) {
+    return res.status(400).json({ error: '图片格式不支持或太大了，请换一张 JPG/PNG/WebP 照片。', code: 'bad_image' });
   }
   const send = ndjson(res);
 
@@ -217,6 +231,7 @@ post('/api/kaiqiao/session/:id/ask', async (req, res) => {
   const { message, varValues, stream } = req.body || {};
   if (!message || !String(message).trim()) return res.status(400).json({ error: '想问我什么？写下来或点一个推荐问题。', code: 'empty_message' });
   const text = String(message).trim();
+  if (text.length > MAX_MESSAGE) return res.status(400).json({ error: `问题太长了，请精简到 ${MAX_MESSAGE} 字以内。`, code: 'message_too_long' });
   if (!stream) {
     try {
       const out = await runTutor({ session, message: text, varValues, stream: false, signal: undefined });
@@ -268,17 +283,26 @@ post('/api/kaiqiao/session/:id/quiz/reset', (req, res) => {
 });
 
 // ---------- sessions ----------
-get('/api/kaiqiao/sessions', (req, res) => res.json({ sessions: listSessions() }));
+get('/api/kaiqiao/sessions', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ sessions: listSessions() });
+});
 get('/api/kaiqiao/sessions/:id', (req, res) => {
   const s = getSession(req.params.id);
   if (!isValidSession(s)) return res.status(404).json({ error: '这条记录不完整，已经帮你隐藏了。', code: 'not_found' });
+  res.setHeader('Cache-Control', 'no-store');
   // Older records counted the warm-up guess in the quiz score; recompute with the current rules.
   if (s.spec && s.assessment?.graded && s.assessment.summary && s.assessment.summary.unanswered === undefined) {
     s.assessment.summary = summarize(s.spec, s.assessment.results || {});
   }
   res.json({ session: s });
 });
-del('/api/kaiqiao/sessions/:id', (req, res) => { deleteSession(req.params.id); rebuildLessonCache(); res.json({ ok: true }); });
+del('/api/kaiqiao/sessions/:id', (req, res) => {
+  if (!getSession(req.params.id)) return res.status(404).json({ error: '这条记录已经不在了。', code: 'not_found' });
+  deleteSession(req.params.id);
+  rebuildLessonCache();
+  res.json({ ok: true });
+});
 
 // ---------- tiny echo endpoint to check model reachability ----------
 get('/api/kaiqiao/selftest', async (req, res) => {
@@ -303,7 +327,9 @@ function match(pathname, pattern) {
   if (a.length !== b.length) return null;
   const params = {};
   for (let i = 0; i < b.length; i++) {
-    if (b[i].startsWith(':')) params[b[i].slice(1)] = decodeURIComponent(a[i]);
+    if (b[i].startsWith(':')) {
+      try { params[b[i].slice(1)] = decodeURIComponent(a[i]); } catch { return null; }
+    }
     else if (b[i] !== a[i]) return null;
   }
   return params;
@@ -315,13 +341,24 @@ async function readJson(req) {
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 20 * 1024 * 1024) throw new Error('body too large');
+    if (size > 20 * 1024 * 1024) {
+      const err = new Error('body too large');
+      err.status = 413;
+      err.code = 'body_too_large';
+      throw err;
+    }
     chunks.push(chunk);
   }
   if (!chunks.length) return {};
   const text = Buffer.concat(chunks).toString('utf8');
   if (!text.trim()) return {};
-  return JSON.parse(text);
+  try { return JSON.parse(text); }
+  catch {
+    const err = new Error('invalid json');
+    err.status = 400;
+    err.code = 'invalid_json';
+    throw err;
+  }
 }
 
 function wrapRes(res) {
@@ -340,8 +377,12 @@ export async function handler(req, res) {
   const url = new URL(req.url || '/', 'http://localhost');
   try {
     req.body = await readJson(req);
-  } catch {
-    res.status(400).json({ error: '请求内容不是有效的 JSON。' });
+  } catch (e) {
+    if (e?.status === 413) {
+      res.status(413).json({ error: '图片或请求内容太大了，请换一张小一点的照片。', code: 'body_too_large' });
+      return;
+    }
+    res.status(400).json({ error: '请求内容不是有效的 JSON。', code: 'invalid_json' });
     return;
   }
   for (const route of routes) {

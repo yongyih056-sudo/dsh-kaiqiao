@@ -16,11 +16,24 @@ const draftKey = (id) => `kq_draft_v3_${id}`;
 function loadDraft(id) { try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch { return null; } }
 function saveDraft(id, answers, reasonings) { try { localStorage.setItem(draftKey(id), JSON.stringify({ answers, reasonings })); } catch { /* quota */ } }
 function clearDraft(id) { try { localStorage.removeItem(draftKey(id)); } catch { /* ignore */ } }
+function summaryOf(s) {
+  return {
+    id: s.id,
+    title: s.title || s.spec?.meta?.title || '未命名',
+    subject: s.spec?.meta?.subject || s.subject || '',
+    kind: s.kind,
+    graded: Boolean(s.assessment?.graded),
+    score: s.assessment?.summary?.score || 0,
+    updatedAt: s.updatedAt || new Date().toISOString(),
+  };
+}
 
 export default function App() {
   const [sessions, setSessions] = useState([]);
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [sessionsError, setSessionsError] = useState(null);
   const [library, setLibrary] = useState([]);
+  const [libraryError, setLibraryError] = useState(null);
 
   const [text, setText] = useState('');
   const [image, setImage] = useState(null);
@@ -52,6 +65,14 @@ export default function App() {
   const toastTimer = useRef(null);
   const varsRef = useRef({});
   const apiRef = useRef(null);
+  const openReqRef = useRef(0);
+  const startReqRef = useRef(0);
+  const askReqRef = useRef(0);
+  const askCtlRef = useRef(null);
+  const quizReqRef = useRef(0);
+  const pickReqRef = useRef(0);
+  const sessionsReqRef = useRef(0);
+  const libraryReqRef = useRef(0);
 
   const flash = useCallback((msg) => {
     setToast({ id: Date.now(), text: msg });
@@ -60,10 +81,37 @@ export default function App() {
   }, []);
 
   const refreshSessions = useCallback(async () => {
-    try { const r = await listSessions(); setSessions(r.sessions || []); } catch { /* offline */ } finally { setSessionsLoaded(true); }
+    const req = ++sessionsReqRef.current;
+    try {
+      const r = await listSessions();
+      if (req !== sessionsReqRef.current) return;
+      setSessions(r.sessions || []);
+      setSessionsError(null);
+    } catch (e) {
+      if (req !== sessionsReqRef.current) return;
+      setSessionsError(e?.message || '暂时读不到记录');
+    } finally {
+      if (req === sessionsReqRef.current) setSessionsLoaded(true);
+    }
+  }, []);
+
+  const loadLibrary = useCallback(async () => {
+    const req = ++libraryReqRef.current;
+    try {
+      const r = await getLibrary();
+      if (req !== libraryReqRef.current) return;
+      setLibrary(r.items || []);
+      setLibraryError(null);
+    } catch (e) {
+      if (req !== libraryReqRef.current) return;
+      setLibraryError(e?.message || '暂时读不到示例');
+    }
   }, []);
 
   const applySession = useCallback((s) => {
+    askCtlRef.current?.abort();
+    askCtlRef.current = null;
+    quizReqRef.current += 1;
     sessionRef.current = s;
     setSession(s);
     varsRef.current = {};
@@ -84,22 +132,42 @@ export default function App() {
     setSummary(graded ? s.assessment.summary : null);
   }, []);
 
+  const upsertSession = useCallback((s) => {
+    if (!s?.id) return;
+    const item = summaryOf(s);
+    setSessions((prev) => [item, ...prev.filter((x) => x.id !== item.id)]);
+  }, []);
+
   const openSession = useCallback(async (id) => {
+    const req = ++openReqRef.current;
+    askCtlRef.current?.abort();
+    askCtlRef.current = null;
+    askReqRef.current += 1;
     setNotice(null);
     setLoadingSession(true);
     try {
       const { session: s } = await getSession(id);
+      if (req !== openReqRef.current) return;
       applySession(s);
     } catch (e) {
+      if (req !== openReqRef.current) return;
       const n = { tone: 'error', title: '打不开这节课', message: e.message || '它可能已经被删除了。' };
       if (sessionRef.current) flash(n.message); else setNotice(n);
-    } finally { setLoadingSession(false); }
+    } finally {
+      if (req === openReqRef.current) setLoadingSession(false);
+    }
   }, [applySession, flash]);
 
   useEffect(() => {
     refreshSessions();
-    getLibrary().then((r) => setLibrary(r.items || [])).catch(() => {});
-  }, [openSession, refreshSessions]);
+    loadLibrary();
+  }, [refreshSessions, loadLibrary]);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+    askCtlRef.current?.abort();
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
 
   useEffect(() => {
     const s = session;
@@ -110,44 +178,69 @@ export default function App() {
 
   const start = useCallback(async ({ input, imageDataUrl }) => {
     const txt = String(input || '').trim();
-    if (generating || (!txt && !imageDataUrl)) return;
+    if (abortRef.current || (!txt && !imageDataUrl)) return;
+    openReqRef.current += 1;
+    const req = ++startReqRef.current;
     const ctl = new AbortController();
     abortRef.current = ctl;
     setNotice(null);
     setGenerating({ input: txt, image: imageDataUrl || null, stage: 'read', detail: '正在准备…', startedAt: Date.now() });
+    const fail = (n) => {
+      if (sessionRef.current) flash([n.title, n.message].filter(Boolean).join('：'));
+      else setNotice(n);
+    };
     try {
       const final = await startLesson({ input: txt, imageDataUrl: imageDataUrl || undefined, visualize, signal: ctl.signal }, (evt) => {
+        if (req !== startReqRef.current) return;
         setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail } : g));
       });
+      if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;
       if (final.kind === 'none') {
-        setNotice({ tone: 'info', title: '这好像不是一道题', message: final.message || '没看到可以学习的题目。换个说法，或者直接写下题目。' });
+        fail({ tone: 'info', title: '这好像不是一道题', message: final.message || '没看到可以学习的题目。换个说法，或者直接写下题目。' });
         return;
       }
       if (final.session) {
         applySession(final.session);
+        upsertSession(final.session);
         setText(''); setImage(null);
         refreshSessions();
         if (final.instant) flash(final.cached ? '已打开你之前学过的这节课' : '现成的互动课，直接开始');
       }
     } catch (e) {
+      if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;
       if (e?.name === 'AbortError') {
-        setNotice({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。' });
+        fail({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。' });
         return;
       }
-      setNotice({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: true });
+      fail({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: true });
     }
-  }, [generating, visualize, applySession, refreshSessions, flash]);
+  }, [visualize, applySession, upsertSession, refreshSessions, flash]);
 
-  const cancelGeneration = () => { abortRef.current?.abort(); };
+  const cancelGeneration = () => {
+    const ctl = abortRef.current;
+    if (!ctl) return;
+    startReqRef.current += 1;
+    abortRef.current = null;
+    ctl.abort();
+    setGenerating(null);
+    const n = { tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。' };
+    if (sessionRef.current) flash(n.message); else setNotice(n);
+  };
 
   const onPickFile = async (file) => {
     if (!file || !file.type.startsWith('image/')) return;
+    if (file.size > 20 * 1024 * 1024) {
+      setNotice({ tone: 'warn', title: '图片太大了', message: '请选一张 20MB 以内的照片，或者直接把题目写下来。' });
+      return;
+    }
     setNotice(null);
+    const req = ++pickReqRef.current;
     try {
       const dataUrl = await fileToDataUrl(file);
       const q = await checkImageQuality(dataUrl);
+      if (req !== pickReqRef.current) return;
       if (!q.ok) {
         setImage(null);
         setNotice({ tone: 'warn', title: '这张照片看不出题目', message: q.reason, retryPhoto: true });
@@ -160,7 +253,15 @@ export default function App() {
     }
   };
 
-  const goHome = () => { applySession(null); setNotice(null); setText(''); setImage(null); };
+  const goHome = () => {
+    openReqRef.current += 1;
+    startReqRef.current += 1;
+    pickReqRef.current += 1;
+    if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; setGenerating(null); }
+    askCtlRef.current?.abort(); askCtlRef.current = null; askReqRef.current += 1;
+    applySession(null);
+    setNotice(null); setText(''); setImage(null); setLoadingSession(false);
+  };
 
   const openCourse = (c) => {
     if (c._type === 'library' || c.question) { setText(c.question); start({ input: c.question }); }
@@ -170,6 +271,8 @@ export default function App() {
   const deleteCourse = async (id) => {
     try {
       await deleteSession(id);
+      openReqRef.current += 1;
+      setSessions((prev) => prev.filter((s) => s.id !== id));
       if (sessionRef.current?.id === id) applySession(null);
       await refreshSessions();
       flash('已删除');
@@ -197,26 +300,36 @@ export default function App() {
     const msg = String(msgText || '').trim();
     const cur = sessionRef.current;
     if (!msg || asking || !cur?.spec) return;
+    const req = ++askReqRef.current;
+    const sid = cur.id;
+    const ctl = new AbortController();
+    askCtlRef.current = ctl;
+    const current = () => req === askReqRef.current && sessionRef.current?.id === sid;
     setChat((prev) => [...prev, { role: 'user', content: msg }, { role: 'assistant', content: '', streaming: true }]);
     setAsking(true);
     try {
       const res = await askStream(cur.id, msg, varsRef.current, {
-        onDelta: (partial) => setChat((prev) => {
+        signal: ctl.signal,
+        onDelta: (partial) => { if (!current()) return; setChat((prev) => {
           const n = [...prev]; const i = n.length - 1;
           if (n[i]?.role === 'assistant') n[i] = { ...n[i], content: partial, streaming: true };
           return n;
-        }),
-        onStage: (evt) => setChat((prev) => {
+        }); },
+        onStage: (evt) => { if (!current()) return; setChat((prev) => {
           const n = [...prev]; const i = n.length - 1;
           if (n[i]?.role === 'assistant') n[i] = { ...n[i], stage: evt.detail || '正在处理…' };
           return n;
-        }),
+        }); },
       });
+      if (!current()) return;
       if (res.session) {
         sessionRef.current = res.session;
         if (res.rebuilt) {
           clearDraft(res.session.id);
           setSession(res.session);
+          upsertSession(res.session);
+          varsRef.current = {};
+          setQuizOpen(false); setGradeError(null);
           setAnswers({}); setReasonings({}); setResults(null); setSummary(null);
           setFollowups(res.session.spec?.tutor?.followups || []);
                 setChat(res.session.messages || []);
@@ -241,6 +354,18 @@ export default function App() {
       }
       applyActions(res.actions || []);
     } catch (e) {
+      if (!current()) return;
+      if (e?.name === 'AbortError') {
+        setChat((prev) => {
+          const n = [...prev]; const i = n.length - 1;
+          if (n[i]?.role === 'assistant') {
+            if (!n[i].content) n.splice(i, 1);
+            else n[i] = { ...n[i], streaming: false };
+          }
+          return n;
+        });
+        return;
+      }
       setChat((prev) => {
         const n = [...prev]; const i = n.length - 1;
         if (n[i]?.role === 'assistant') {
@@ -249,7 +374,12 @@ export default function App() {
         }
         return n;
       });
-    } finally { setAsking(false); }
+    } finally {
+      if (req === askReqRef.current) {
+        setAsking(false);
+        if (askCtlRef.current === ctl) askCtlRef.current = null;
+      }
+    }
   };
 
   const openQuiz = () => { setGradeError(null); setQuizEpoch((e) => e + 1); setQuizOpen(true); };
@@ -259,34 +389,48 @@ export default function App() {
   const submitQuiz = async () => {
     const cur = sessionRef.current;
     if (grading || !cur?.spec) return;
+    const req = ++quizReqRef.current;
+    const sid = cur.id;
+    const submittedAnswers = answers;
+    const submittedReasonings = reasonings;
     setGrading(true); setGradeError(null);
     try {
-      const res = await grade(cur.id, answers, reasonings);
+      const res = await grade(cur.id, submittedAnswers, submittedReasonings);
+      if (req !== quizReqRef.current || sessionRef.current?.id !== sid) return;
       setResults(res.results); setSummary(res.summary);
-      const ns = { ...cur, assessment: { ...(cur.assessment || {}), answers, reasonings, results: res.results, summary: res.summary, graded: true, gradedAt: Date.now() } };
-      sessionRef.current = ns; setSession(ns);
+      const ns = { ...cur, assessment: { ...(cur.assessment || {}), answers: submittedAnswers, reasonings: submittedReasonings, results: res.results, summary: res.summary, graded: true, gradedAt: Date.now() } };
+      sessionRef.current = ns; setSession(ns); upsertSession(ns);
       clearDraft(cur.id);
       flash('批改完成');
     } catch (e) {
+      if (req !== quizReqRef.current || sessionRef.current?.id !== sid) return;
       setGradeError({ message: e?.message || '批改没有完成，请再试一次。', code: e?.code });
-    } finally { setGrading(false); }
+    } finally {
+      if (req === quizReqRef.current) setGrading(false);
+    }
   };
 
   const retakeQuiz = async () => {
     const cur = sessionRef.current;
     if (!cur?.spec) return;
+    const req = ++quizReqRef.current;
+    const sid = cur.id;
     try {
       const res = await resetQuiz(cur.id);
+      if (req !== quizReqRef.current || sessionRef.current?.id !== sid) return;
       const ns = res.session;
       sessionRef.current = ns;
       setSession(ns);
+      upsertSession(ns);
       setResults(null); setSummary(null); setGradeError(null);
       setAnswers(ns.assessment?.answers || {}); setReasonings({});
       clearDraft(ns.id);
       setQuizEpoch((e) => e + 1);
       refreshSessions();
       flash('已重置，可以重新测一次');
-    } catch (e) { flash(e?.message || '重置没有成功，请再试一次'); }
+    } catch (e) {
+      if (req === quizReqRef.current) flash(e?.message || '重置没有成功，请再试一次');
+    }
   };
 
   const mode = generating ? 'gen' : session?.kind === 'homework' ? 'homework' : isLesson ? 'lesson' : 'home';
@@ -322,7 +466,10 @@ export default function App() {
             />
           ) : (
             <HomeView
-              text={text} onText={setText} image={image} onRemoveImage={() => setImage(null)}
+              text={text}
+              onText={(v) => { setText(v); if (notice && notice.tone !== 'info') setNotice(null); }}
+              image={image}
+              onRemoveImage={() => { pickReqRef.current += 1; setImage(null); }}
               onSubmit={() => start({ input: text, imageDataUrl: image })}
               onPickFileClick={() => fileRef.current?.click()}
               onPasteFile={(f) => onPickFile(f)}
@@ -334,7 +481,11 @@ export default function App() {
               loading={loadingSession}
               sessions={sessions}
               sessionsLoaded={sessionsLoaded}
+              sessionsError={sessionsError}
+              onRetrySessions={refreshSessions}
               library={library}
+              libraryError={libraryError}
+              onRetryLibrary={loadLibrary}
               onOpenCourse={openCourse}
               onDeleteCourse={deleteCourse}
             />

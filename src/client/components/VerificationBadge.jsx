@@ -4,12 +4,15 @@ import { IconShield, IconCheck, IconAlert, IconLock } from './Icons.jsx';
 export default function VerificationBadge({ verification }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef(null);
+  const btnRef = useRef(null);
+  const popRef = useRef(null);
   useEffect(() => {
     if (!open) return undefined;
     const onDoc = (e) => { if (wrapRef.current && !wrapRef.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false); };
+    const onKey = (e) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
     document.addEventListener('mousedown', onDoc);
     document.addEventListener('keydown', onKey);
+    popRef.current?.focus();
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [open]);
   if (!verification) return null;
@@ -20,11 +23,11 @@ export default function VerificationBadge({ verification }) {
 
   return (
     <span className="vbadge-wrap" ref={wrapRef}>
-      <button type="button" className={`vbadge ${ok ? 'ok' : 'bad'}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} title="看看这节课是怎么被检查的">
+      <button ref={btnRef} type="button" className={`vbadge ${ok ? 'ok' : 'bad'}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="dialog" aria-controls="kq-verification-pop" title="看看这节课是怎么被检查的">
         <IconShield size={16} />{ok ? '已校验' : '校验未通过'}
       </button>
       {open && (
-        <div className="vpop card" role="dialog" aria-label="这节课是怎么被检查的">
+        <div id="kq-verification-pop" ref={popRef} className="vpop card" role="dialog" aria-label="这节课是怎么被检查的" tabIndex={-1}>
           <div className="vpop-head">
             <div className={`vpop-mark ${ok ? 'ok' : 'bad'}`}>{ok ? <IconCheck size={20} /> : <IconAlert size={20} />}</div>
             <div>

@@ -1,25 +1,37 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
-import { IconSend, IconClose, IconSpark } from './Icons.jsx';
+import { IconSend, IconClose } from './Icons.jsx';
 
-export default function TutorPanel({ messages, asking, onSend, followups, opening, onClose, disabled }) {
+export default function TutorPanel({ messages, asking, onSend, followups, opening, onClose, disabled, open }) {
   const [text, setText] = useState('');
   const listRef = useRef(null);
+  const inputRef = useRef(null);
+  const stickRef = useRef(true);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const lastContent = messages.length ? (messages[messages.length - 1]?.content || '').length : 0;
 
   useEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (el && stickRef.current) el.scrollTop = el.scrollHeight;
   }, [messages.length, asking, lastContent]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') onCloseRef.current?.(); };
+    window.addEventListener('keydown', onKey);
+    inputRef.current?.focus();
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open]);
 
   const submit = (t) => {
     const msg = (t ?? text).trim();
     if (!msg || asking || disabled) return;
+    stickRef.current = true;
     setText('');
     onSend(msg);
   };
 
-  const last = messages[messages.length - 1];
   const showOpening = messages.length === 0 && opening;
 
   return (
@@ -28,12 +40,22 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
         <div className="tutor-avatar">窍</div>
         <div className="tutor-head-copy">
           <div className="tutor-name">问老师</div>
-          <div className="tutor-status"><span className={`status-dot ${asking ? 'busy' : ''}`} />{asking ? '正在想…' : '可以帮你调一调画面'}</div>
+          <div className="tutor-status" role="status"><span className={`status-dot ${asking ? 'busy' : ''}`} />{asking ? '正在想…' : '可以帮你调一调画面'}</div>
         </div>
         {onClose && <button type="button" className="icon-btn tutor-close" onClick={onClose} aria-label="收起问老师"><IconClose size={20} /></button>}
       </div>
 
-      <div className="tutor-messages" ref={listRef}>
+      <div
+        className="tutor-messages"
+        ref={listRef}
+        role="log"
+        aria-label="对话记录"
+        aria-busy={asking}
+        onScroll={() => {
+          const el = listRef.current;
+          if (el) stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        }}
+      >
         {showOpening && (
           <div className="msg msg-ai">
             <div className="msg-avatar">窍</div>
@@ -49,7 +71,7 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
               <div className="msg-bubble">
                 {m.role === 'assistant' ? (
                   streaming && !m.content ? (
-                    <div className="typing" aria-label="老师正在输入"><span /><span /><span /></div>
+                    <div className="typing" role="status" aria-label="老师正在输入"><span /><span /><span /></div>
                   ) : (
                     <>
                       <Markdown text={m.content || ''} />
@@ -69,13 +91,14 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
       {followups?.length > 0 && (
         <div className="followups" aria-label="可以这样问">
           {followups.map((f, i) => (
-            <button key={i} type="button" className="chip" aria-disabled={asking} onClick={() => { if (!asking) submit(f); }}>{f}</button>
+            <button key={i} type="button" className="chip" disabled={asking} aria-disabled={asking} onClick={() => submit(f)}>{f}</button>
           ))}
         </div>
       )}
 
       <div className="tutor-input">
         <textarea
+          ref={inputRef}
           value={text}
           rows={1}
           placeholder={disabled ? '先完成小测验，再回来提问' : '哪里没看懂？直接问…'}

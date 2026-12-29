@@ -1,6 +1,6 @@
 {
   "name": "dsh-kaiqiao",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "description": "KaiQiao plugin for DSH: a native sidebar panel for interactive lessons, using DSH's own model service.",
@@ -21,7 +21,8 @@
     "app"
   ],
   "scripts": {
-    "build:client": "node node_modules/tsdown/dist/run.mjs --config tsdown.config.mjs"
+    "build:css": "node scripts/scope-css.mjs",
+    "build:client": "node scripts/scope-css.mjs && node node_modules/tsdown/dist/run.mjs --config tsdown.config.mjs"
   },
   "dsh": {
     "bundle": {
@@ -46,6 +47,7 @@
     "@deepseek-ai/dsh-llm": ">=0.3.0-rc.2 <0.5.0"
   },
   "devDependencies": {
+    "postcss": "^8.5.35",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "tsdown": "^0.22.14"
