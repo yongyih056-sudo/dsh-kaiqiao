@@ -17,7 +17,7 @@ export default function LessonView({
     <main className="lesson-page">
       <div className="lesson-main">
         <header className="course-head">
-          <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />课程</button>
+          <button type="button" className="crumb-back" onClick={onHome}><IconArrowLeft size={17} />题目</button>
           <div className="course-subject">{spec.meta.subject}</div>
           <h1 className="course-title">{spec.meta.title}</h1>
           <div className="course-tools">
