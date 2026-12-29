@@ -18,7 +18,9 @@
     "locale/*.json",
     "docs",
     "icon.svg",
-    "app"
+    "app",
+    "scripts",
+    "tests"
   ],
   "scripts": {
     "build:css": "node scripts/scope-css.mjs",
