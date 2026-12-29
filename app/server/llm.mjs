@@ -6,6 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { BlockAssembler, createAssistantMessage, createSystemMessage } from '@deepseek-ai/dsh-llm';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -35,11 +36,21 @@ export const MODELS = {
 
 let dshLlm = null;
 let dshSelection = null;
+let dshAttachments = null;
+
+// Data URLs are deduplicated by image bytes so retries and multi-call flows do not
+// persist the same photo again. Keep the cache small: entries only hold references,
+// not image bytes, but data URLs themselves can be several megabytes.
+const DSH_IMAGE_CACHE_LIMIT = 32;
+const dshImageCache = new Map();
+const IMAGE_DATA_URL_RE = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([\s\S]+)$/i;
+const IMAGE_ADMISSION_RE = /^(TOO_MANY_IMAGES|IMAGES_TOO_LARGE|UNSUPPORTED_IMAGE_TYPE|INVALID_IMAGE_BASE64|INVALID_IMAGE|IMAGE_TYPE_MISMATCH|IMAGE_TOO_LARGE|IMAGE_TOO_MANY_PIXELS|IMAGE_DIMENSION_TOO_LARGE)$/;
 
 /** Use the DSH host's configured model service instead of the standalone .env endpoint. */
-export function setDshLlm(llm, selection) {
+export function setDshLlm(llm, selection, attachments = null) {
   dshLlm = llm;
   dshSelection = selection || null;
+  dshAttachments = attachments || null;
   if (selection?.model) {
     MODELS.architect = selection.model;
     MODELS.tutor = selection.model;
@@ -89,19 +100,97 @@ function makeController(timeoutMs, outerSignal) {
   return { ctl, cleanup, state };
 }
 
-function toDshMessages(messages, provider, model) {
-  return (messages || []).map((m) => {
-    const text = typeof m.content === 'string'
-      ? m.content
-      : Array.isArray(m.content)
-        ? m.content.map((x) => x?.text || '').join('')
-        : '';
-    if (m.role === 'system') return createSystemMessage(text);
-    if (m.role === 'assistant') {
-      return createAssistantMessage({ content: [{ type: 'text', text }], source: { provider, model } });
+async function toDshMessages(messages, provider, model) {
+  const out = [];
+  for (const m of messages || []) {
+    if (!m || typeof m !== 'object') continue;
+    const content = await toDshContent(m.content);
+    if (m.role === 'system') {
+      const text = content.filter((b) => b.type === 'text').map((b) => b.text).join('');
+      out.push(createSystemMessage(text));
+    } else if (m.role === 'assistant') {
+      out.push(createAssistantMessage({
+        content: content.length ? content : [{ type: 'text', text: '' }],
+        source: { provider, model },
+      }));
+    } else {
+      // Request-only user input: no id/source is required and it cannot leak into
+      // the session log. Image parts carry durable attachment references, which is
+      // what DSH's model service accepts; OpenAI-style image_url parts are invalid.
+      out.push({ role: 'user', content: content.length ? content : [{ type: 'text', text: '' }] });
     }
-    return { role: 'user', content: [{ type: 'text', text }] };
-  });
+  }
+  return out;
+}
+
+function decodeImageDataUrl(dataUrl) {
+  const m = IMAGE_DATA_URL_RE.exec(String(dataUrl || '').trim());
+  if (!m) return null;
+  const rawType = m[1].toLowerCase();
+  const mediaType = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+  let data;
+  try {
+    data = new Uint8Array(Buffer.from(m[2].replace(/\s+/g, ''), 'base64'));
+  } catch {
+    return null;
+  }
+  return data.length ? { mediaType, data } : null;
+}
+
+async function dshImageRef(dataUrl) {
+  if (!dshAttachments?.saveImage) {
+    throw new LLMError('DSH attachment service is not available; cannot send the photo to the model.', { status: 500 });
+  }
+  const decoded = decodeImageDataUrl(dataUrl);
+  if (!decoded) throw new LLMError('Unsupported image data URL; cannot send the photo to the model.', { status: 400 });
+
+  const digest = createHash('sha256').update(decoded.data).digest('hex');
+  const cached = dshImageCache.get(digest);
+  if (cached) return cached;
+
+  const ext = decoded.mediaType === 'image/jpeg' ? 'jpg' : decoded.mediaType.split('/')[1];
+  const pending = Promise.resolve()
+    .then(() => dshAttachments.saveImage({
+      data: decoded.data,
+      mediaType: decoded.mediaType,
+      name: `kaiqiao-photo-${digest.slice(0, 12)}.${ext}`,
+    }))
+    .catch((e) => {
+      dshImageCache.delete(digest);
+      if (IMAGE_ADMISSION_RE.test(String(e?.code || ''))) {
+        throw new LLMError('The model service rejected the photo (too large or unsupported format).', { status: 413, body: e.code });
+      }
+      throw e;
+    });
+
+  if (dshImageCache.size >= DSH_IMAGE_CACHE_LIMIT) {
+    const oldest = dshImageCache.keys().next().value;
+    if (oldest !== undefined) dshImageCache.delete(oldest);
+  }
+  dshImageCache.set(digest, pending);
+  return pending;
+}
+
+async function toDshContent(content) {
+  if (typeof content === 'string') return content ? [{ type: 'text', text: content }] : [];
+  if (!Array.isArray(content)) return [];
+  const blocks = [];
+  for (const part of content) {
+    if (!part || typeof part !== 'object') continue;
+    if (typeof part.text === 'string') {
+      if (part.text) blocks.push({ type: 'text', text: part.text });
+      continue;
+    }
+    if (part.type === 'image_url' && part.image_url) {
+      const url = typeof part.image_url === 'string' ? part.image_url : part.image_url.url;
+      if (url) blocks.push({ type: 'image', attachment: await dshImageRef(url) });
+      continue;
+    }
+    if (part.type === 'image' && part.attachment) {
+      blocks.push({ type: 'image', attachment: part.attachment });
+    }
+  }
+  return blocks;
 }
 
 async function dshStream(opts, onDelta) {
@@ -115,7 +204,7 @@ async function dshStream(opts, onDelta) {
   const stream = dshLlm.stream({
     provider,
     model,
-    messages: toDshMessages(opts.messages, provider, model),
+    messages: await toDshMessages(opts.messages, provider, model),
     temperature: opts.temperature,
     maxTokens: opts.maxTokens,
     signal: opts.signal,

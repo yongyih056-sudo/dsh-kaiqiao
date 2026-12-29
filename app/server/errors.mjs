@@ -45,6 +45,7 @@ export function publicErrorForCode(code) {
   if (code === 'llm_busy') return publicError({ status: 429 });
   if (code === 'llm_timeout') return publicError({ status: 504 });
   if (code === 'llm_unreachable') return { code, message: '连不上 AI 老师（网络不通）。你的问题还在；下面的现成互动课不用联网也能打开。' };
+  if (code === 'image_rejected') return { code, message: '这张照片没能传给 AI 老师（可能太大或格式不支持）。请换一张更小的 JPG/PNG 照片，或者直接把题目写下来。' };
   if (code === 'cancelled') return { code: 'cancelled', message: '已取消。' };
   if (code === 'checks_failed') return { code, message: '生成的互动页没有通过自动检查，这次没有交付，也不会留下半成品记录。你的问题还在，再试一次通常就好。' };
   return { code: code || 'generation_failed', message: '这次没能把这道题做成互动课。你的问题还在，再试一次吧。' };

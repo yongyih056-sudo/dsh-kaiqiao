@@ -325,7 +325,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
         if (isAbortError(e)) throw e;
         const status = Number(e?.status || 0);
         const netErr = /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|network/i.test(`${e?.message || ''} ${e?.cause?.code || ''}`);
-        const errorCode = netErr ? 'llm_unreachable' : status === 402 || status === 403 || status === 401 ? 'llm_unavailable' : status === 429 ? 'llm_busy' : status === 408 || status === 504 ? 'llm_timeout' : 'generation_failed';
+        const errorCode = netErr ? 'llm_unreachable' : status === 413 ? 'image_rejected' : status === 402 || status === 403 || status === 401 ? 'llm_unavailable' : status === 429 ? 'llm_busy' : status === 408 || status === 504 ? 'llm_timeout' : 'generation_failed';
         return { kind: 'error', errorCode, timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
       }
       const j = out.json || {};

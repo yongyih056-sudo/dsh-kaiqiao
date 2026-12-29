@@ -3,13 +3,13 @@ import os from 'node:os';
 import { setDshLlm } from './app/server/llm.mjs';
 
 export const name = 'dsh-kaiqiao';
-export const inject = ['llm', 'agentDefaultModel', 'tools'];
+export const inject = ['llm', 'agentDefaultModel', 'attachments', 'tools'];
 
 export async function apply(ctx) {
   process.env.KAIQIAO_DATA_DIR = process.env.KAIQIAO_DATA_DIR || path.join(os.homedir(), '.dsh', 'kaiqiao');
 
   const selection = ctx.agentDefaultModel.currentSelection();
-  setDshLlm(ctx.llm, selection);
+  setDshLlm(ctx.llm, selection, ctx.attachments);
 
   const { handler } = await import('./app/server/app.mjs');
   const { planLesson } = await import('./app/server/pipeline/planner.mjs');
