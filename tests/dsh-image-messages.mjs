@@ -6,7 +6,7 @@
 // photo therefore reached the model as "(见图片)" and was judged "not a question".
 
 import assert from 'node:assert/strict';
-import { setDshLlm, chat, MODELS } from '../app/server/llm.mjs';
+import { setDshLlm, chat, chatStream, MODELS } from '../app/server/llm.mjs';
 import { triageMessages, homeworkMessages, plannerMessages } from '../app/server/prompts.mjs';
 
 const PNG_BYTES = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -27,13 +27,19 @@ const attachments = {
   },
 };
 
+let effortIds = ['off', 'low', 'high', 'max'];
+let finishKinds = [];
 const llm = {
+  async resolveModelInfo() {
+    return { reasoning: { efforts: effortIds.map((id) => ({ id, name: id })) } };
+  },
   stream(options) {
     captured = options;
+    const finishKind = finishKinds.shift() || 'stop';
     return (async function* () {
       yield { type: 'text-delta', index: 0, text: '{"kind":"lesson"}' };
       yield { type: 'usage', usage: { inputTokens: 12, outputTokens: 4 } };
-      yield { type: 'finish', reason: { kind: 'stop' } };
+      yield { type: 'finish', reason: { kind: finishKind } };
     })();
   },
 };
@@ -133,6 +139,64 @@ await assert.rejects(
   (e) => e?.status === 500,
 );
 check('missing attachment service is reported, not silently ignored', () => true);
+
+// 7. The planner/tutor ask for "none"; DSH names that effort "off". Honouring the
+// request is what keeps a complex lesson from spending 6000 tokens on hidden reasoning.
+setDshLlm(llm, { provider: 'mock-provider', model: 'mock-vision' }, attachments);
+const plannerNoThink = plannerMessages({ input: '一道二次函数综合题', imageDataUrl: undefined });
+const effortProbe = await run(plannerNoThink);
+check('no explicit effort keeps the selected default', () => {
+  assert.equal(effortProbe.request.reasoningEffort, undefined);
+});
+
+const requestedNone = await chat({
+  model: MODELS.architect,
+  messages: plannerNoThink,
+  maxTokens: 6000,
+  extra: { reasoning_effort: 'none' },
+});
+check('planner reasoning_effort "none" maps to DSH "off"', () => {
+  assert.equal(captured.reasoningEffort, 'off');
+  assert.equal(requestedNone.content, '{"kind":"lesson"}');
+});
+
+const streamedNone = await chatStream({
+  model: MODELS.tutor,
+  messages: [{ role: 'user', content: '为什么？' }],
+  maxTokens: 2500,
+  extra: { reasoning_effort: 'none' },
+  onDelta: () => {},
+});
+check('tutor streaming also forwards reasoning_effort', () => {
+  assert.equal(captured.reasoningEffort, 'off');
+  assert.equal(streamedNone.content, '{"kind":"lesson"}');
+});
+
+setDshLlm(llm, { provider: 'mock-provider', model: 'mock-vision', reasoningEffort: 'high' }, attachments);
+const selectedHigh = await run(plannerNoThink);
+check('selected reasoning effort is still used when nothing is requested', () => {
+  assert.equal(selectedHigh.request.reasoningEffort, 'high');
+});
+
+effortIds = ['low', 'high'];
+const fallbackLow = await chat({
+  model: MODELS.architect,
+  messages: plannerNoThink,
+  maxTokens: 6000,
+  extra: { reasoning_effort: 'none' },
+});
+check('model without "off" falls back to its lowest effort', () => {
+  assert.equal(captured.reasoningEffort, 'low');
+  assert.equal(fallbackLow.content, '{"kind":"lesson"}');
+});
+
+// 8. A max-tokens finish gets a larger budget instead of handing a truncated lesson to JSON parsing.
+finishKinds = ['max-tokens', 'stop'];
+const retried = await chat({ model: MODELS.architect, messages: plannerNoThink, maxTokens: 100 });
+check('max-tokens finish retries with a larger budget', () => {
+  assert.equal(retried.content, '{"kind":"lesson"}');
+  assert.equal(captured.maxTokens, 300);
+});
 
 const failed = results.filter((x) => !x.ok);
 console.log(`\n${results.length - failed.length}/${results.length} checks passed`);

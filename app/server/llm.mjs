@@ -45,6 +45,7 @@ const DSH_IMAGE_CACHE_LIMIT = 32;
 const dshImageCache = new Map();
 const IMAGE_DATA_URL_RE = /^data:(image\/(?:png|jpe?g|webp|gif));base64,([\s\S]+)$/i;
 const IMAGE_ADMISSION_RE = /^(TOO_MANY_IMAGES|IMAGES_TOO_LARGE|UNSUPPORTED_IMAGE_TYPE|INVALID_IMAGE_BASE64|INVALID_IMAGE|IMAGE_TYPE_MISMATCH|IMAGE_TOO_LARGE|IMAGE_TOO_MANY_PIXELS|IMAGE_DIMENSION_TOO_LARGE)$/;
+const EFFORT_ALIASES = { none: 'off', off: 'off', low: 'low', medium: 'low', high: 'high', max: 'max' };
 
 /** Use the DSH host's configured model service instead of the standalone .env endpoint. */
 export function setDshLlm(llm, selection, attachments = null) {
@@ -193,12 +194,41 @@ async function toDshContent(content) {
   return blocks;
 }
 
+/**
+ * DSH providers name the "don't think" effort `off`, while the planner/tutor prompts use the
+ * OpenAI-style name `none`. Resolve the request against the model's real effort list so a
+ * complex lesson does not silently inherit the user's `high` default and spend its whole
+ * 6000-token budget on hidden reasoning. Fall back to the current selection when the model
+ * metadata cannot be read.
+ */
+async function dshReasoningEffort(requested, provider, model, fallback) {
+  if (!requested) return fallback;
+  const raw = String(requested).toLowerCase();
+  const want = EFFORT_ALIASES[raw] || raw;
+  try {
+    const info = dshLlm?.resolveModelInfo ? await dshLlm.resolveModelInfo(provider, model) : null;
+    const ids = (info?.reasoning?.efforts || []).map((e) => e?.id).filter(Boolean);
+    if (!ids.length) return undefined; // the model does not expose reasoning effort controls
+    if (want === 'off') {
+      if (ids.includes('off')) return 'off';
+      if (ids.includes('none')) return 'none';
+      return ids[0]; // least available effort
+    }
+    if (ids.includes(want)) return want;
+    if (fallback && ids.includes(fallback)) return fallback;
+    return ids[0];
+  } catch {
+    return fallback;
+  }
+}
+
 async function dshStream(opts, onDelta) {
   if (!dshLlm) throw new LLMError('DSH LLM service is not available');
   const selection = dshSelection || {};
   const provider = selection.provider;
   const model = opts.model || selection.model;
   if (!provider || !model) throw new LLMError('DSH default model is not configured');
+  const reasoningEffort = await dshReasoningEffort(opts.extra?.reasoning_effort, provider, model, selection.reasoningEffort);
 
   const assembler = new BlockAssembler();
   const stream = dshLlm.stream({
@@ -208,7 +238,7 @@ async function dshStream(opts, onDelta) {
     temperature: opts.temperature,
     maxTokens: opts.maxTokens,
     signal: opts.signal,
-    ...(selection.reasoningEffort ? { reasoningEffort: selection.reasoningEffort } : {}),
+    ...(reasoningEffort ? { reasoningEffort } : {}),
   });
 
   let full = '';
@@ -252,7 +282,23 @@ async function dshStream(opts, onDelta) {
  * @param {object} [opts.extra]
  */
 export async function chat(opts) {
-  if (dshLlm) return dshStream(opts);
+  if (dshLlm) {
+    let budget = opts.maxTokens || 8000;
+    for (let bump = 0; bump < 3; bump++) {
+      try {
+        const out = await dshStream({ ...opts, maxTokens: budget });
+        if (out.finishReason === 'max-tokens') {
+          if (bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
+          throw new LLMError('LLM output truncated (budget exhausted)', { model: opts.model || dshSelection?.model });
+        }
+        return out;
+      } catch (e) {
+        if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
+        throw e;
+      }
+    }
+    throw new LLMError('LLM output truncated (budget exhausted)');
+  }
   let budget = opts.maxTokens || 8000;
   for (let bump = 0; bump < 3; bump++) {
     try {
@@ -324,7 +370,7 @@ async function chatOnce({ model, messages, temperature = 0.4, maxTokens = 8000, 
  * Falls back to a normal response if the provider ignores stream:true.
  */
 export async function chatStream({ model, messages, temperature = 0.4, maxTokens = 4000, json = false, timeoutMs = 120000, retries = 1, extra = {}, signal, onDelta }) {
-  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal }, onDelta);
+  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal, extra }, onDelta);
   if (!BASE_URL || !API_KEY) throw new LLMError('LLM endpoint is not configured (.env: LLM_BASE_URL / LLM_API_KEY)');
   if (signal?.aborted) throw abortError();
   const body = { model, messages, temperature, max_tokens: maxTokens, stream: true, ...extra };
