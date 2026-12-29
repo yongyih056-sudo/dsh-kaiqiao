@@ -2,9 +2,10 @@
 
 在 DSH 左侧边栏固定「开窍」入口，点击后在主区域用原生 React 面板打开开窍互动课。
 
-当前版本 1.1.3，要求 DSH `^0.4.0-rc.1`（`engines.dsh`）。
+当前版本 1.1.4，要求 DSH `^0.4.0-rc.1`（`engines.dsh`）。
 
 - 输入题目、概念或照片，生成可拖动的互动课。
+- 互动演示：一次依次平滑扫过所有可调变量，在每个极值短暂停留后回到起始值并自动结束；支持暂停/继续，手动拖动、重置或导师改值会停止演示。
 - 课程生成、导师对话、小测批改使用 DSH 当前配置的默认模型（`ctx.llm` + `ctx.agentDefaultModel`），不需要单独的 API Key。每次请求读取 live selection，切换默认模型后下一次请求即生效；`MODELS`、`/api/kaiqiao/health` 的 `models`/`llmLocal` 也按当前 selection 计算。
 - 学习记录保存在 `~/.dsh/kaiqiao/`。
 - API 挂在 DSH 自己的 Web 服务下：`/api/kaiqiao/*`，不占用 8787 端口。
