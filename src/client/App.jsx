@@ -1,11 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import HomeView from './components/HomeView.jsx';
-import Sidebar from './components/Sidebar.jsx';
 import LessonView from './components/LessonView.jsx';
 import HomeworkView from './components/HomeworkView.jsx';
 import GenerationView from './components/GenerationView.jsx';
 import QuizOverlay from './components/QuizOverlay.jsx';
-import { BrandMark, IconHistory } from './components/Icons.jsx';
+import { BrandMark } from './components/Icons.jsx';
 import {
   askStream, deleteSession, fileToDataUrl, getLibrary, getSession,
   grade, listSessions, resetQuiz, startLesson,
@@ -22,11 +21,6 @@ export default function App() {
   const [sessions, setSessions] = useState([]);
   const [sessionsLoaded, setSessionsLoaded] = useState(false);
   const [library, setLibrary] = useState([]);
-  const [sidebarOpen, setSidebarOpen] = useState(() => {
-    try { const v = localStorage.getItem('kq_sidebar'); if (v !== null) return v === '1'; } catch { /* ignore */ }
-    return typeof window !== 'undefined' ? window.innerWidth >= 1020 : true;
-  });
-  const toggleSidebar = () => setSidebarOpen((v) => { const n = !v; try { localStorage.setItem('kq_sidebar', n ? '1' : '0'); } catch { /* ignore */ } return n; });
 
   const [text, setText] = useState('');
   const [image, setImage] = useState(null);
@@ -114,16 +108,6 @@ export default function App() {
     saveDraft(s.id, answers, reasonings);
   }, [session, answers, reasonings]);
 
-  // one list, no duplicates: sessions first, then bundled lessons that have not been opened yet
-  const courses = useMemo(() => {
-    if (!sessionsLoaded) return [];
-    const lib = library.filter((l) => !sessions.some((s) => s.templateId === l.id || s.title === l.title));
-    return [
-      ...sessions.map((s) => ({ ...s, _type: 'session' })),
-      ...lib.map((l) => ({ ...l, _type: 'library' })),
-    ];
-  }, [sessionsLoaded, sessions, library]);
-
   const start = useCallback(async ({ input, imageDataUrl }) => {
     const txt = String(input || '').trim();
     if (generating || (!txt && !imageDataUrl)) return;
@@ -179,8 +163,7 @@ export default function App() {
   const goHome = () => { applySession(null); setNotice(null); setText(''); setImage(null); };
 
   const openCourse = (c) => {
-    if (typeof window !== 'undefined' && window.innerWidth < 1020) setSidebarOpen(false);
-    if (c._type === 'library') { setText(c.question); start({ input: c.question }); }
+    if (c._type === 'library' || c.question) { setText(c.question); start({ input: c.question }); }
     else openSession(c.id);
   };
 
@@ -312,29 +295,17 @@ export default function App() {
     <div className="app">
       <header className={`topbar mode-${mode}`}>
         <div className="topbar-inner">
-          <button
-            type="button"
-            className={`icon-btn sidebar-toggle ${sidebarOpen ? 'is-on' : ''}`}
-            onClick={toggleSidebar}
-            aria-label={sidebarOpen ? '收起记录' : '展开记录'}
-            aria-pressed={sidebarOpen}
-            title="记录"
-          >
-            <IconHistory size={20} />
-          </button>
           <div className="brand">
             <BrandMark />
-            <span className="brand-text"><span className="brand-name">开窍</span></span>
+            <span className="brand-text">
+              <span className="brand-name">开窍</span>
+              <span className="brand-sub">具体题目的形象化辅导</span>
+            </span>
           </div>
         </div>
       </header>
 
       <div className="app-body">
-        <Sidebar
-          open={sidebarOpen} onClose={() => setSidebarOpen(false)}
-          courses={courses} coursesLoading={!sessionsLoaded}
-          activeId={session?.id} onOpenCourse={openCourse} onDeleteCourse={deleteCourse}
-        />
         <div className="app-main">
           {generating ? (
             <GenerationView job={generating} onCancel={cancelGeneration} />
@@ -361,6 +332,11 @@ export default function App() {
               notice={notice} onDismissNotice={() => setNotice(null)}
               onRetryPhoto={() => (IS_MOBILE ? camRef.current?.click() : fileRef.current?.click())}
               loading={loadingSession}
+              sessions={sessions}
+              sessionsLoaded={sessionsLoaded}
+              library={library}
+              onOpenCourse={openCourse}
+              onDeleteCourse={deleteCourse}
             />
           )}
         </div>

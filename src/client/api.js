@@ -164,27 +164,3 @@ export function fileToDataUrl(file, maxSide = 1280) {
     reader.readAsDataURL(file);
   });
 }
-
-// ---------- phone relay ----------
-export async function createRelay(base) {
-  const res = await fetch('/api/kaiqiao/relay', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(base ? { base } : {}),
-  });
-  return jsonOrThrow(res);
-}
-
-export async function sendRelayPhoto(token, imageDataUrl) {
-  const res = await fetch(`/api/kaiqiao/relay/${token}/photo`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ imageDataUrl }),
-  });
-  return jsonOrThrow(res);
-}
-
-export function relayEvents(token, onPhoto, onError) {
-  const es = new EventSource(`/api/kaiqiao/relay/${token}/events`);
-  es.addEventListener('photo', (e) => {
-    try { const d = JSON.parse(e.data); if (d?.imageDataUrl) onPhoto(d.imageDataUrl); } catch { /* ignore */ }
-  });
-  es.onerror = () => { try { onError?.(); } catch { /* ignore */ } };
-  return () => es.close();
-}

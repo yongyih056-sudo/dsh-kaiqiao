@@ -1,10 +1,65 @@
 import React, { useState } from 'react';
-import { IconCamera, IconImage, IconArrowRight, IconRefresh } from './Icons.jsx';
+import { IconCamera, IconImage, IconArrowRight, IconRefresh, IconTrash } from './Icons.jsx';
+
+function Shelf({ title, items, kind, onOpen, onDelete, empty }) {
+  const [confirmId, setConfirmId] = useState(null);
+  if (!items.length) {
+    if (!empty) return null;
+    return (
+      <section className="shelf" aria-label={title}>
+        <div className="shelf-head">
+          <h2 className="shelf-title">{title}</h2>
+        </div>
+        <p className="shelf-empty">{empty}</p>
+      </section>
+    );
+  }
+  return (
+    <section className="shelf" aria-label={title}>
+      <div className="shelf-head">
+        <h2 className="shelf-title">{title}</h2>
+        <span className="shelf-count">{items.length}</span>
+      </div>
+      <div className="shelf-grid">
+        {items.map((item) => {
+          const id = item.id;
+          const confirming = confirmId === id;
+          const meta = kind === 'library'
+            ? '现成互动课'
+            : item.kind === 'homework'
+              ? '作业检查'
+              : item.graded
+                ? `已测 ${Math.round((item.score || 0) * 100)} 分`
+                : '可继续';
+          return (
+            <article key={id} className={`shelf-card ${kind === 'library' ? 'is-library' : 'is-session'}`}>
+              <button type="button" className="shelf-open" onClick={() => onOpen(item)}>
+                <span className="shelf-subject">{item.subject || (kind === 'library' ? '现成题' : '学习记录')}</span>
+                <span className="shelf-name">{item.title}</span>
+                <span className="shelf-meta">{meta}</span>
+              </button>
+              {kind === 'session' && (
+                confirming ? (
+                  <div className="shelf-confirm">
+                    <button type="button" className="btn danger sm" onClick={() => { onDelete(id); setConfirmId(null); }}>确认删除</button>
+                    <button type="button" className="btn ghost sm" onClick={() => setConfirmId(null)}>保留</button>
+                  </div>
+                ) : (
+                  <button type="button" className="shelf-delete" onClick={() => setConfirmId(id)} aria-label={`删除 ${item.title}`} title="删除这条记录"><IconTrash size={15} /></button>
+                )
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
 
 export default function HomeView({
   text, onText, image, onRemoveImage, onSubmit,
   onPickFileClick, onPasteFile, onCamera, visualize, onVisualize, isMobile, notice, onDismissNotice, onRetryPhoto,
-  loading,
+  loading, sessions, sessionsLoaded, library, onOpenCourse, onDeleteCourse,
 }) {
   const [attachOpen, setAttachOpen] = useState(false);
   const canStart = Boolean(text.trim() || image);
@@ -12,9 +67,10 @@ export default function HomeView({
 
   return (
     <main className="home">
-      <div className="home-center">
+      <div className="home-body">
         <section className="hero">
           <h1 className="hero-title">把看不懂的，<br /><em>变成看得懂、玩得动的。</em></h1>
+          <p className="hero-sub">一道题、一张照片，或者一个卡住的概念。先动手看，再听讲解。</p>
         </section>
 
         <section className="desk card" aria-label="出题">
@@ -89,7 +145,7 @@ export default function HomeView({
                     ) : (
                       <>
                         <button type="button" role="menuitem" onClick={() => { setAttachOpen(false); onPickFileClick(); }}><IconImage size={19} />选择图片文件</button>
-              <button type="button" role="menuitem" onClick={() => { setAttachOpen(false); onPickFileClick(); }}><IconImage size={19} />从手机/相册选</button>
+                        <button type="button" role="menuitem" onClick={() => { setAttachOpen(false); onPickFileClick(); }}><IconImage size={19} />从手机/相册选</button>
                       </>
                     )}
                   </div>
@@ -101,6 +157,21 @@ export default function HomeView({
             </div>
           </div>
         </section>
+
+        <Shelf
+          title="试试这些题"
+          items={library || []}
+          kind="library"
+          onOpen={(item) => onOpenCourse({ ...item, _type: 'library' })}
+        />
+        <Shelf
+          title="最近的问题"
+          items={sessions || []}
+          kind="session"
+          onOpen={onOpenCourse}
+          onDelete={onDeleteCourse}
+          empty={sessionsLoaded ? '还没有记录。写下第一道题，它会出现在这里。' : '正在整理记录…'}
+        />
       </div>
     </main>
   );

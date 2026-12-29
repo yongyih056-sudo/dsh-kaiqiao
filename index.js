@@ -3,7 +3,7 @@ import os from 'node:os';
 import { setDshLlm } from './app/server/llm.mjs';
 
 export const name = 'dsh-kaiqiao';
-export const inject = ['llm', 'agentDefaultModel'];
+export const inject = ['llm', 'agentDefaultModel', 'tools'];
 
 export async function apply(ctx) {
   process.env.KAIQIAO_DATA_DIR = process.env.KAIQIAO_DATA_DIR || path.join(os.homedir(), '.dsh', 'kaiqiao');
@@ -12,6 +12,73 @@ export async function apply(ctx) {
   setDshLlm(ctx.llm, selection);
 
   const { handler } = await import('./app/server/app.mjs');
+  const { planLesson } = await import('./app/server/pipeline/planner.mjs');
+  const { checkHomework } = await import('./app/server/pipeline/triage.mjs');
+  const { createSession } = await import('./app/server/store.mjs');
+
+  const tool = {
+    name: 'kaiqiao_lesson',
+    description: 'Generate an interactive KaiQiao lesson for one specific problem or concept. Use when the user asks to visualize or explain a single problem, not for a whole course. Returns a session id; tell the user to open the KaiQiao panel and find it under 最近的问题.',
+    parameters: {
+      type: 'object',
+      properties: {
+        input: { type: 'string', description: 'The specific problem or concept to explain.' },
+        imageDataUrl: { type: 'string', description: 'Optional image data URL of the problem.' },
+        visualize: { type: 'boolean', description: 'Whether to use an interactive visual (default true).' },
+      },
+      required: [],
+    },
+    output: {
+      schema: { type: 'object', additionalProperties: true },
+      render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+    },
+    presentCall: (args) => ({ card: 'generic', title: 'KaiQiao lesson', kind: 'other', rawInput: args }),
+    execute: async (raw) => {
+      const input = String(raw?.input || '').trim();
+      const imageDataUrl = typeof raw?.imageDataUrl === 'string' ? raw.imageDataUrl : undefined;
+      if (!input && !imageDataUrl) throw new Error('Provide input or imageDataUrl.');
+      const visualize = raw?.visualize !== false;
+      const planned = await planLesson({ input, imageDataUrl, visualize });
+      if (planned.kind === 'none') {
+        return { ok: true, kind: 'none', message: planned.note || 'No problem found.' };
+      }
+      if (planned.kind === 'homework') {
+        const homework = await checkHomework({ input, imageDataUrl, questions: planned.questions });
+        const session = createSession({
+          kind: 'homework', title: homework.title || '作业检查', subject: homework.subject || '', input,
+          hasImage: Boolean(imageDataUrl), learnerId: 'default', homework, messages: [],
+        });
+        return { ok: true, kind: 'homework', sessionId: session.id, title: session.title };
+      }
+      if (planned.kind !== 'lesson' || !planned.spec) throw new Error(planned.errorCode || 'generation failed');
+      const session = createSession({
+        kind: 'lesson', title: planned.spec.meta?.title || '互动课', input, visualize,
+        hasImage: Boolean(imageDataUrl), learnerId: 'default', spec: planned.spec, verification: planned.verification, messages: [],
+      });
+      return { ok: true, kind: 'lesson', sessionId: session.id, title: session.title };
+    },
+  };
+
+  const tools = ctx.get('tools');
+  if (tools) {
+    const registry = {
+      get: (name) => (name === 'kaiqiao_lesson' ? tool : undefined),
+      getAll: () => [tool],
+    };
+    ctx.effect(() => tools.include(registry));
+  }
+
+  const registerPrompt = (systemPrompt) => {
+    ctx.effect(() => systemPrompt.section({
+      name: 'kaiqiao:protocol',
+      order: 660,
+      interpolate: false,
+      text: () => '开窍（KaiQiao）是具体题目的形象化辅导插件。当用户想把一道具体的题、一个卡住的概念或一张题目照片变成可动手的互动讲解时，可以调用 kaiqiao_lesson 工具生成互动课；生成后告诉用户在左侧「开窍」面板的「最近的问题」里打开。开窍只做单题/单概念的互动讲解，不替代 dsh-Grind 的整门课程教学。',
+    }));
+  };
+  const systemPrompt = ctx.get('systemPrompt');
+  if (systemPrompt) registerPrompt(systemPrompt);
+  else ctx.inject(['systemPrompt'], (scope) => registerPrompt(scope.get('systemPrompt')));
 
   const mount = (server) => {
     const dispose = server.register({
