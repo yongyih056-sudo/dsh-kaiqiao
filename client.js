@@ -423,10 +423,11 @@ body[data-ds-dark-theme] .kaiqiao-root {\r
 .kaiqiao-root button { font-family: inherit; }\r
 .kaiqiao-root a { color: var(--primary); }\r
 .kaiqiao-root button:focus-visible, .kaiqiao-root input:focus-visible, .kaiqiao-root textarea:focus-visible, .kaiqiao-root summary:focus-visible {\r
-  outline: none;\r
-  box-shadow: 0 0 0 4px rgba(58, 110, 224, .2);\r
+  outline: 2px solid var(--primary);\r
+  outline-offset: 2px;\r
+  box-shadow: none;\r
 }\r
-.kaiqiao-root ::selection { background: rgba(221, 90, 53, .2); }\r
+.kaiqiao-root ::selection { background: var(--tint-line); }\r
 \r
 /* ---------- primitives ---------- */\r
 .kaiqiao-root .card { background: var(--surface); border: 0; border-radius: var(--r-lg); box-shadow: var(--shadow-2); }\r

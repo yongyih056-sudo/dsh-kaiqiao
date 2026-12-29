@@ -164,10 +164,11 @@ button, input, textarea { font: inherit; color: inherit; }
 button { font-family: inherit; }
 a { color: var(--primary); }
 button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(58, 110, 224, .2);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: none;
 }
-::selection { background: rgba(221, 90, 53, .2); }
+::selection { background: var(--tint-line); }
 
 /* ---------- primitives ---------- */
 .card { background: var(--surface); border: 0; border-radius: var(--r-lg); box-shadow: var(--shadow-2); }
