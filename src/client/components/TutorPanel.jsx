@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Markdown from './Markdown.jsx';
-import { IconSend, IconClose } from './Icons.jsx';
+import { IconSend, IconClose, KaiQiaoAvatar } from './Icons.jsx';
 
 export default function TutorPanel({ messages, asking, onSend, followups, opening, onClose, disabled, open }) {
   const [text, setText] = useState('');
@@ -67,10 +67,10 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
       aria-modal={open ? 'true' : undefined}
     >
       <div className="tutor-head">
-        <div className="tutor-avatar">窍</div>
+        <KaiQiaoAvatar size={36} />
         <div className="tutor-head-copy">
           <div className="tutor-name">问老师</div>
-          <div className="tutor-status" role="status"><span className={`status-dot ${asking ? 'busy' : ''}`} />{asking ? '正在想…' : '可以帮你调一调画面'}</div>
+          {asking && <div className="tutor-status" role="status"><span className="status-dot busy" />正在想…</div>}
         </div>
         {onClose && <button type="button" className="icon-btn tutor-close" onClick={onClose} aria-label="收起问老师"><IconClose size={20} /></button>}
       </div>
@@ -88,7 +88,7 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
       >
         {showOpening && (
           <div className="msg msg-ai">
-            <div className="msg-avatar">窍</div>
+            <KaiQiaoAvatar size={26} />
             <div className="msg-bubble"><Markdown text={opening} /></div>
           </div>
         )}
@@ -97,7 +97,7 @@ export default function TutorPanel({ messages, asking, onSend, followups, openin
           const streaming = m.role === 'assistant' && m.streaming;
           return (
             <div key={i} className={`msg ${m.role === 'user' ? 'msg-user' : 'msg-ai'} ${m.error ? 'msg-error' : ''}`}>
-              {m.role === 'assistant' && <div className="msg-avatar">窍</div>}
+              {m.role === 'assistant' && <KaiQiaoAvatar size={26} />}
               <div className="msg-bubble">
                 {m.role === 'assistant' ? (
                   streaming && !m.content ? (

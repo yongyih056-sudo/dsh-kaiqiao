@@ -8,6 +8,7 @@ import { gradeAnswers, summarize, quizQuestions } from './pipeline/assess.mjs';
 import { createSession, getSession, saveSession, listSessions, deleteSession, cleanupInvalidSessions, isValidSession, isSessionDeleted, markSessionDeleted } from './store.mjs';
 import { publicError, publicErrorForCode, logError, isAbort } from './errors.mjs';
 import { listLibrary, matchLibrary, normalizeQuestion } from './library.mjs';
+import { createRelay, getRelay, closeRelay } from './relay.mjs';
 
 const routes = [];
 function get(path, handler) { routes.push({ method: 'GET', path, handler }); }
@@ -221,6 +222,39 @@ get('/api/kaiqiao/health', (req, res) => {
 get('/api/kaiqiao/library', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.json({ items: listLibrary() });
+});
+
+// ---------- phone camera relay ----------
+post('/api/kaiqiao/relay', async (req, res) => {
+  try {
+    const r = await createRelay();
+    res.json({ ok: true, token: r.token, url: r.url, qr: r.qr, expiresAt: r.expiresAt });
+  } catch (e) {
+    logError('relay', e);
+    const code = e?.code || 'relay_failed';
+    res.status(503).json({
+      ok: false,
+      code,
+      error: code === 'no_lan'
+        ? '没找到可用的局域网地址，请确认电脑和手机在同一 Wi-Fi，或改用「选择图片文件」。'
+        : '手机拍照服务没有启动成功，请再试一次，或改用「选择图片文件」。',
+    });
+  }
+});
+get('/api/kaiqiao/relay/:token', (req, res) => {
+  const r = getRelay(req.params.token);
+  if (!r) return res.status(404).json({ ok: false, code: 'relay_expired', error: '二维码已过期，请在电脑上重新生成。' });
+  if (r.state === 'sent' && r.photo) {
+    const imageDataUrl = r.photo;
+    r.photo = null;
+    r.state = 'claimed';
+    return res.json({ ok: true, state: 'claimed', imageDataUrl });
+  }
+  res.json({ ok: true, state: r.state, expiresAt: r.expiresAt });
+});
+del('/api/kaiqiao/relay/:token', (req, res) => {
+  closeRelay(req.params.token);
+  res.json({ ok: true });
 });
 
 // ---------- create lesson (instant library/cache → streaming NDJSON progress) ----------

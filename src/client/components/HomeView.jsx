@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IconCamera, IconImage, IconArrowRight, IconTrash, IconClock } from './Icons.jsx';
+import { IconCamera, IconImage, IconArrowRight, IconTrash, IconClock, IconSpark } from './Icons.jsx';
 import NoticeBar from './NoticeBar.jsx';
 
 const TONES = ['blue', 'coral', 'amber', 'teal', 'plum'];
@@ -90,21 +90,14 @@ function Shelf({ title, items, onOpen, onDelete, empty, error, onRetry }) {
         {items.map((item) => {
           const id = item.id;
           const confirming = confirmId === id;
-          const meta = item.kind === 'homework'
-            ? '作业检查'
-            : item.graded
-              ? `已测 ${Math.round((item.score || 0) * 100)} 分`
-              : '可继续';
           return (
             <article key={id} className="shelf-card is-session">
               <button id={openId(id)} type="button" className="shelf-open" onClick={() => onOpen(item)}>
                 <span className={`shelf-cover tone-${toneOf(item.title)}`} aria-hidden="true">
-                  <span className="shelf-cover-glyph">记</span>
+                  <span className="shelf-cover-glyph"><IconSpark size={22} /></span>
                 </span>
                 <span className="shelf-copy">
-                  <span className="shelf-subject">{item.subject || '学习记录'}</span>
                   <span className="shelf-name">{item.title}</span>
-                  <span className="shelf-meta">{meta}</span>
                 </span>
               </button>
               {confirming ? (
@@ -135,7 +128,6 @@ function Resume({ item, onOpen }) {
       <button type="button" className="resume-open" onClick={() => onOpen(item)}>
         <span className="resume-mark" aria-hidden="true"><IconClock size={18} /></span>
         <span className="resume-copy">
-          <span className="resume-subject">{item.subject || '接着上次'}</span>
           <span className="resume-name">{item.title}</span>
         </span>
       </button>
@@ -146,7 +138,7 @@ function Resume({ item, onOpen }) {
 
 export default function HomeView({
   text, onText, image, imageBusy, focusOnMount, onRemoveImage, onSubmit,
-  onPickFileClick, onPasteFile, onCamera, visualize, onVisualize, isMobile, notice, onDismissNotice, onRetryPhoto,
+  onPickFileClick, onPasteFile, onCamera, onPhoneUpload, visualize, onVisualize, isMobile, notice, onDismissNotice, onRetryPhoto,
   onRetryNotice,
   loading, sessions, sessionsLoaded, sessionsError, onRetrySessions,
   onOpenCourse, onDeleteCourse,
@@ -213,7 +205,7 @@ export default function HomeView({
             {image && (
               <div className="composer-image">
                 <img src={image} alt="待解答的题目照片" />
-                <span>{imageBusy ? '正在处理新照片…' : '题目照片已就绪'}</span>
+                <span role="status" aria-live="polite">{imageBusy ? '正在处理新照片…' : '题目照片已就绪'}</span>
                 <button type="button" onClick={onRemoveImage}>移除</button>
               </div>
             )}
@@ -251,7 +243,7 @@ export default function HomeView({
                     ) : (
                       <>
                         <button type="button" role="menuitem" disabled={loading || imageBusy} onClick={() => { setAttachOpen(false); onPickFileClick(); }}><IconImage size={19} />选择图片文件</button>
-                        <button type="button" role="menuitem" disabled={loading || imageBusy} onClick={() => { setAttachOpen(false); onPickFileClick(); }}><IconImage size={19} />从手机/相册选</button>
+                        <button type="button" role="menuitem" disabled={loading || imageBusy} onClick={() => { setAttachOpen(false); onPhoneUpload?.(); }}><IconCamera size={19} />用手机拍</button>
                       </>
                     )}
                   </div>
@@ -262,9 +254,6 @@ export default function HomeView({
               </button>
             </div>
           </div>
-          <p className="home-hint" role={imageBusy ? 'status' : undefined} aria-live={imageBusy ? 'polite' : undefined}>
-            {imageBusy ? '正在处理照片，请稍等…' : '题目、作业照片，或者一个卡住的概念，都可以。'}
-          </p>
         </section>
 
         <Resume item={resume} onOpen={onOpenCourse} />
@@ -278,7 +267,6 @@ export default function HomeView({
           onRetry={onRetrySessions}
           empty={sessionsLoaded ? '还没有记录。写下第一道题，它会出现在这里。' : '正在整理记录…'}
         />
-        <p className="home-footnote">开窍做具体题目的形象化辅导；整门课程的系统教学请用 dsh-Grind。</p>
       </div>
     </main>
   );

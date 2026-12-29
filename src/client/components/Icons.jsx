@@ -51,3 +51,17 @@ export function BrandMark({ size = 40 }) {
     </span>
   );
 }
+
+/** Tutor avatar: a soft gradient squircle with the 窍 mark and a tiny spark. */
+export function KaiQiaoAvatar({ size = 34, className = '' }) {
+  const glyph = Math.max(12, Math.round(size * 0.5));
+  const spark = Math.max(8, Math.round(size * 0.34));
+  return (
+    <span className={`kq-avatar ${className}`} style={{ width: size, height: size }} aria-hidden="true">
+      <span className="kq-avatar-glyph" style={{ fontSize: glyph }}>窍</span>
+      <svg className="kq-avatar-spark" width={spark} height={spark} viewBox="0 0 12 12" aria-hidden="true">
+        <path d="M6 .8l1.4 3.8L11.2 6 7.4 7.4 6 11.2 4.6 7.4.8 6l3.8-1.4z" fill="currentColor" />
+      </svg>
+    </span>
+  );
+}

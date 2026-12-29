@@ -43,6 +43,7 @@ export async function checkImageQuality(dataUrl) {
     }
     return { ok: true };
   } catch {
-    return { ok: true }; // if decoding fails, let the normal flow handle it
+    // A browser that cannot decode the photo cannot show it either; fail closed with a clear reason.
+    return { ok: false, reason: '这张照片读不出来，请换一张 JPG 或 PNG 照片。' };
   }
 }

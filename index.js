@@ -22,9 +22,11 @@ export async function apply(ctx) {
   setDshLlm(ctx.llm, () => ctx.agentDefaultModel.currentSelection(), () => ctx.attachments);
 
   const { handler } = await import('./app/server/app.mjs');
+  const { closeAllRelays } = await import('./app/server/relay.mjs');
   const { planLesson } = await import('./app/server/pipeline/planner.mjs');
   const { checkHomework } = await import('./app/server/pipeline/triage.mjs');
   const { createSession } = await import('./app/server/store.mjs');
+  ctx.effect(() => () => { closeAllRelays(); });
 
   const tool = {
     name: 'kaiqiao_lesson',

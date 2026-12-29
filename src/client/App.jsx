@@ -4,6 +4,7 @@ import LessonView from './components/LessonView.jsx';
 import HomeworkView from './components/HomeworkView.jsx';
 import GenerationView from './components/GenerationView.jsx';
 import QuizOverlay from './components/QuizOverlay.jsx';
+import RelayModal from './components/RelayModal.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { BrandMark } from './components/Icons.jsx';
 import {
@@ -12,7 +13,12 @@ import {
 } from './api.js';
 import { checkImageQuality } from './lib/image-quality.js';
 
-const IS_MOBILE = typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+const IS_MOBILE = typeof navigator !== 'undefined' && (
+  /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+  || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  || (typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+    && window.matchMedia('(pointer: coarse)').matches && window.matchMedia('(max-width: 900px)').matches)
+);
 // Formats the server accepts; anything else (e.g. an undecodable HEIC) is caught before generation.
 const IMAGE_MIMES = new Set(['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif']);
 function isImageFile(file) {
@@ -43,6 +49,7 @@ export default function App() {
   const [text, setText] = useState('');
   const [image, setImage] = useState(null);
   const [imageBusy, setImageBusy] = useState(false);
+  const [relayOpen, setRelayOpen] = useState(false);
   const fileRef = useRef(null);
   const camRef = useRef(null);
   const [visualize, setVisualizeState] = useState(() => { try { return localStorage.getItem('kq_visualize') !== '0'; } catch { return true; } });
@@ -82,6 +89,7 @@ export default function App() {
   const imageRef = useRef(null);
   const noticeRef = useRef(null);
   const lastAttemptRef = useRef(null);
+  const lastPhotoSourceRef = useRef('file');
   const [homeFocusEpoch, setHomeFocusEpoch] = useState(0);
 
   const flash = useCallback((msg) => {
@@ -254,10 +262,11 @@ export default function App() {
     setNotice({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。', retry: attempt ? 'start' : null });
   };
 
-  const onPickFile = async (file) => {
+  const onPickFile = async (file, source = 'file') => {
     if (!file) return;
     // Ignore picks that arrive while a session is opening or a generation is already running.
     if (loadingSession || abortRef.current) return;
+    lastPhotoSourceRef.current = source;
     if (!isImageFile(file)) {
       setNotice({ tone: 'warn', title: '这个文件不是图片', message: '请选 JPG、PNG、WebP 或 GIF 照片，也可以直接把题目写下来。', retryPhoto: true });
       return;
@@ -299,6 +308,30 @@ export default function App() {
       if (req === pickReqRef.current) setImageBusy(false);
     }
   };
+
+  const openRelay = useCallback(() => setRelayOpen(true), []);
+  const closeRelay = useCallback(() => {
+    setRelayOpen(false);
+    requestAnimationFrame(() => document.getElementById('kq-question')?.focus());
+  }, []);
+  const handlePhonePhoto = useCallback(async (dataUrl) => {
+    setRelayOpen(false);
+    requestAnimationFrame(() => document.getElementById('kq-question')?.focus());
+    try {
+      const blob = await (await fetch(dataUrl)).blob();
+      const mime = blob.type || 'image/jpeg';
+      const ext = /png/i.test(mime) ? 'png' : /webp/i.test(mime) ? 'webp' : /gif/i.test(mime) ? 'gif' : 'jpg';
+      const file = new File([blob], `phone-photo.${ext}`, { type: mime });
+      await onPickFile(file, 'phone');
+    } catch {
+      setNotice({ tone: 'error', title: '照片没有读进来', message: '请回到电脑上重新生成二维码，再拍一次；或者直接选择图片文件。', retryPhoto: true });
+    }
+  }, [onPickFile]);
+
+  const retryPhoto = useCallback(() => {
+    if (lastPhotoSourceRef.current === 'phone') { openRelay(); return; }
+    if (IS_MOBILE) camRef.current?.click(); else fileRef.current?.click();
+  }, [openRelay]);
 
   const goHome = () => {
     openReqRef.current += 1;
@@ -520,7 +553,6 @@ export default function App() {
               <BrandMark />
               <span className="brand-text">
                 <span className="brand-name">开窍</span>
-                <span className="brand-sub">具体题目的形象化辅导</span>
               </span>
             </div>
           </div>
@@ -557,11 +589,12 @@ export default function App() {
                 onPickFileClick={() => fileRef.current?.click()}
                 onPasteFile={(f) => onPickFile(f)}
                 onCamera={() => camRef.current?.click()}
+                onPhoneUpload={openRelay}
                 visualize={visualize} onVisualize={setVisualize}
                 isMobile={IS_MOBILE}
                 notice={notice} onDismissNotice={dismissNotice}
                 onRetryNotice={retryNotice}
-                onRetryPhoto={() => (IS_MOBILE ? camRef.current?.click() : fileRef.current?.click())}
+                onRetryPhoto={retryPhoto}
                 loading={loadingSession}
                 sessions={sessions}
                 sessionsLoaded={sessionsLoaded}
@@ -574,8 +607,8 @@ export default function App() {
           </div>
         </div>
 
-        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
-        <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onPickFile(e.target.files?.[0]); e.target.value = ''; }} />
+        <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { onPickFile(e.target.files?.[0], 'file'); e.target.value = ''; }} />
+        <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={(e) => { onPickFile(e.target.files?.[0], 'camera'); e.target.value = ''; }} />
 
         {quizOpen && spec && (
           <QuizOverlay
@@ -586,6 +619,7 @@ export default function App() {
             graded={graded} onRetake={retakeQuiz}
           />
         )}
+        {relayOpen && <RelayModal onClose={closeRelay} onPhoto={handlePhonePhoto} />}
         {toast && <div className="toast" key={toast.id} role="status">{toast.text}</div>}
       </div>
     </ErrorBoundary>

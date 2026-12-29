@@ -21,26 +21,6 @@ function useStageWidth() {
   return [ref, w];
 }
 
-function usePrefersReducedMotion() {
-  const [reduced, setReduced] = useState(() => (
-    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
-      ? window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      : false
-  ));
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
-    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const onChange = () => setReduced(mq.matches);
-    if (mq.addEventListener) mq.addEventListener('change', onChange);
-    else if (mq.addListener) mq.addListener(onChange);
-    return () => {
-      if (mq.removeEventListener) mq.removeEventListener('change', onChange);
-      else if (mq.removeListener) mq.removeListener(onChange);
-    };
-  }, []);
-  return reduced;
-}
-
 /* Visible "文字说明与数据" disclosure. The summary is also exposed as sr-only text next to the stage. */
 function DataDisclosure({ summary, table }) {
   if (!summary && !table) return null;
@@ -118,10 +98,11 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
   const [playing, setPlaying] = useState(false);
   const [demoActive, setDemoActive] = useState(false);
   const [demoLabel, setDemoLabel] = useState('');
+  const [demoCid, setDemoCid] = useState(null);
+  const [demoProgress, setDemoProgress] = useState(0);
   const [guides, setGuides] = useState(true);
   const [announce, setAnnounce] = useState('');
-  const reducedMotion = usePrefersReducedMotion();
-  const demoRef = useRef({ raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, startVals: null });
+  const demoRef = useRef({ raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, done: 0, total: 0, startVals: null });
   const playActionRef = useRef(null);
   const focusActionRef = useRef(null);
   const controlsRef = useRef(controls);
@@ -133,21 +114,25 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
     const d = demoRef.current;
     cancelAnimationFrame(d.raf);
     const start = d.startVals;
-    Object.assign(d, { raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, startVals: null });
+    Object.assign(d, { raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, done: 0, total: 0, startVals: null });
     if (start) setVals(start);
     setPlaying(false);
     setDemoActive(false);
     setDemoLabel('');
+    setDemoCid(null);
+    setDemoProgress(0);
     setAnnounce('演示完成');
   }, []);
 
   const haltDemo = useCallback((message) => {
     const d = demoRef.current;
     cancelAnimationFrame(d.raf);
-    Object.assign(d, { raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, startVals: null });
+    Object.assign(d, { raf: 0, active: false, paused: false, plan: [], index: 0, legStart: 0, elapsed: 0, done: 0, total: 0, startVals: null });
     setPlaying(false);
     setDemoActive(false);
     setDemoLabel('');
+    setDemoCid(null);
+    setDemoProgress(0);
     if (message) setAnnounce(message);
   }, []);
 
@@ -159,16 +144,19 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
       const elapsed = now - d.legStart;
       if (elapsed >= leg.dur) {
         setVals((prev) => (prev[leg.cid] === leg.to ? prev : { ...prev, [leg.cid]: leg.to }));
+        d.done += leg.dur;
         d.index += 1;
         d.legStart = now;
         if (d.index >= d.plan.length) { finishDemo(); return; }
         setDemoLabel(d.plan[d.index].label);
+        setDemoCid(d.plan[d.index].cid);
         continue;
       }
       const t = leg.dur > 0 ? clamp(elapsed / leg.dur, 0, 1) : 1;
       const eased = easeInOutCubic(t);
       const v = leg.from + (leg.to - leg.from) * eased;
       setVals((prev) => (prev[leg.cid] === v ? prev : { ...prev, [leg.cid]: v }));
+      setDemoProgress(d.total > 0 ? clamp((d.done + Math.min(elapsed, leg.dur)) / d.total, 0, 1) : 0);
       d.raf = requestAnimationFrame(runFrame);
       return;
     }
@@ -176,19 +164,24 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
   }, [finishDemo]);
 
   const startDemo = useCallback(() => {
-    if (reducedMotion || !controls.length) return;
+    if (!controls.length) return;
     const current = { ...(valsRef.current || {}) };
     const plan = buildDemoPlan(controls, current);
     if (!plan.length) return;
     haltDemo();
     const d = demoRef.current;
-    Object.assign(d, { active: true, paused: false, plan, index: 0, legStart: performance.now(), elapsed: 0, startVals: current });
+    Object.assign(d, {
+      active: true, paused: false, plan, index: 0, legStart: performance.now(), elapsed: 0,
+      done: 0, total: plan.reduce((sum, leg) => sum + leg.dur, 0), startVals: current,
+    });
     setPlaying(true);
     setDemoActive(true);
     setDemoLabel(plan[0].label);
+    setDemoCid(plan[0].cid);
+    setDemoProgress(0);
     setAnnounce('开始演示');
     d.raf = requestAnimationFrame(runFrame);
-  }, [controls, reducedMotion, haltDemo, runFrame]);
+  }, [controls, haltDemo, runFrame]);
 
   const pauseDemo = useCallback(() => {
     const d = demoRef.current;
@@ -229,9 +222,6 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
     setVals(initial);
   }, [visual, initial, haltDemo]);
 
-  useEffect(() => {
-    if (reducedMotion && demoRef.current.active) haltDemo('已关闭自动演示');
-  }, [reducedMotion, haltDemo]);
   // A backgrounded tab throttles requestAnimationFrame; pause at the current frame instead of
   // letting the first frame after returning jump through the rest of the tour.
   useEffect(() => {
@@ -336,14 +326,14 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
 
       <p id={summaryId} className="sr-only">{desc.summary}</p>
 
-      <div className="vf-stage" data-tool={visual.tool}>
+      <div className={`vf-stage ${demoActive ? 'is-demo' : ''} ${demoActive && !playing ? 'is-paused' : ''}`} data-tool={visual.tool}>
         <div className={`vf-stage-head ${demoActive ? 'is-demo' : ''}`} aria-hidden="true">
-          <span className="vf-stage-tag">{meta.label}</span>
-          <span className={`vf-stage-hint ${demoActive ? (playing ? 'is-demo' : 'is-demo is-paused') : ''}`}>
-            {demoActive
-              ? `${playing ? '演示中' : '已暂停'}${demoLabel ? `：${demoLabel}` : ''}`
-              : controls.length ? (reducedMotion ? '拖动滑块，观察变化' : '拖动滑块，或点「演示」') : meta.hint}
-          </span>
+          {demoActive && (
+            <span className={`vf-stage-hint is-demo ${playing ? '' : 'is-paused'}`}>
+              <span className="vf-demo-text">{`${playing ? '演示中' : '已暂停'}${demoLabel ? `：${demoLabel}` : ''}`}</span>
+              <span className="vf-demo-bar" aria-hidden="true"><i style={{ width: `${Math.round(demoProgress * 100)}%` }} /></span>
+            </span>
+          )}
         </div>
         <div
           className="vf-canvas"
@@ -365,18 +355,16 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
               <button type="button" className="vf-action" onClick={resetVals} disabled={!dirty && !demoActive} title="把滑块恢复到初始值">
                 <IconReset size={16} />重置
               </button>
-              {!reducedMotion && (
-                <button
-                  type="button"
-                  className={`vf-action vf-play ${playing ? 'is-playing' : ''}`}
-                  onClick={toggleDemo}
-                  aria-pressed={playing}
-                  aria-label={playing ? '暂停演示' : demoActive ? '继续演示' : '开始演示'}
-                  title={playing ? '暂停演示' : demoActive ? '继续演示' : '依次演示每个可调变量'}
-                >
-                  {playing ? <IconPause size={16} /> : <IconPlay size={16} />}{playing ? '暂停' : demoActive ? '继续' : '演示'}
-                </button>
-              )}
+              <button
+                type="button"
+                className={`vf-action vf-play ${playing ? 'is-playing' : ''}`}
+                onClick={toggleDemo}
+                aria-pressed={playing}
+                aria-label={playing ? '暂停演示' : demoActive ? '继续演示' : '开始演示'}
+                title={playing ? '暂停演示' : demoActive ? '继续演示' : '依次演示每个可调变量'}
+              >
+                {playing ? <IconPause size={16} /> : <IconPlay size={16} />}{playing ? '暂停' : demoActive ? '继续' : '演示'}
+              </button>
               {guideTool && (
                 <button
                   type="button"
@@ -394,32 +382,37 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
             {controls.map((c) => {
               const v = vals[c.id] ?? initial[c.id] ?? 0;
               const min = num(c.min, 0), max = num(c.max, 10), step = num(c.step, 1);
-              const pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+              const frac = max > min ? clamp((v - min) / (max - min), 0, 1) : 0;
+              const pct = frac * 100;
               const digits = num(c.digits, 2);
               const cid = `${baseId}-${c.id}`;
               const shown = `${fmt(v, digits)}${c.unit || ''}`;
+              const activeDemo = demoActive && demoCid === c.id;
               return (
-                <div className="vf-control" key={c.id}>
+                <div className={`vf-control ${activeDemo ? 'is-demo-active' : ''}`} key={c.id}>
                   <div className="vf-control-head">
                     <label className="vf-control-label" htmlFor={cid}>{c.label}</label>
                     <output className="vf-control-val" htmlFor={cid}>{shown}</output>
                   </div>
-                  <input
-                    id={cid}
-                    type="range"
-                    min={min}
-                    max={max}
-                    step={demoActive ? 'any' : step}
-                    value={v}
-                    style={{ '--pct': `${Math.max(0, Math.min(100, pct))}%` }}
-                    aria-valuetext={shown}
-                    onChange={(e) => {
-                      const nv = Number(e.target.value);
-                      if (demoRef.current.active) haltDemo('演示已停止，可以自己拖动');
-                      const snapped = snapToStep(c, nv);
-                      setVals((prev) => (prev[c.id] === snapped ? prev : { ...prev, [c.id]: snapped }));
-                    }}
-                  />
+                  <div className="vf-range-wrap" style={{ '--frac': frac }}>
+                    <input
+                      id={cid}
+                      type="range"
+                      min={min}
+                      max={max}
+                      step={demoActive ? 'any' : step}
+                      value={v}
+                      style={{ '--pct': `${Math.max(0, Math.min(100, pct))}%` }}
+                      aria-valuetext={shown}
+                      onChange={(e) => {
+                        const nv = Number(e.target.value);
+                        if (demoRef.current.active) haltDemo('演示已停止，可以自己拖动');
+                        const snapped = snapToStep(c, nv);
+                        setVals((prev) => (prev[c.id] === snapped ? prev : { ...prev, [c.id]: snapped }));
+                      }}
+                    />
+                    {activeDemo && <span className={`vf-demo-ring ${playing ? '' : 'is-paused'}`} aria-hidden="true" />}
+                  </div>
                   <div className="vf-control-scale" aria-hidden="true">
                     <span>{fmt(min, digits)}{c.unit || ''}</span>
                     <span>{fmt(max, digits)}{c.unit || ''}</span>
@@ -428,7 +421,6 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
               );
             })}
           </div>
-          {reducedMotion && <div className="vf-reduced-note">已按系统设置关闭自动演示，可手动拖动滑块。</div>}
         </div>
       )}
 

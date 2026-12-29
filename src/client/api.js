@@ -255,6 +255,23 @@ export async function deleteSession(id) {
   return requestJson(`/api/kaiqiao/sessions/${id}`, { method: 'DELETE', timeoutMs: 15000 });
 }
 
+/** Create a one-time phone camera relay; resolves with { token, url, qr, expiresAt }. */
+export async function createRelay() {
+  return requestJson('/api/kaiqiao/relay', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', timeoutMs: 20000,
+  });
+}
+
+/** Poll the authenticated desktop side of a relay; returns { state, imageDataUrl? }. */
+export async function pollRelay(token) {
+  return requestJson(`/api/kaiqiao/relay/${encodeURIComponent(token)}`, { timeoutMs: 10000 });
+}
+
+/** Best-effort cleanup when the pairing dialog closes before a photo arrives. */
+export async function cancelRelay(token) {
+  try { await fetch(`/api/kaiqiao/relay/${encodeURIComponent(token)}`, { method: 'DELETE' }); } catch { /* already gone */ }
+}
+
 
 /** Read an image File into a downscaled data URL (max 1280px) to keep requests small. */
 export function fileToDataUrl(file, maxSide = 1280) {
