@@ -28,6 +28,8 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 - **自动演示**：点「演示」始终可用（即使系统开启「减少动态」）。演示会依次平滑扫过每个可调变量（最大值停留 → 最小值停留 → 回到起始值），带进度条、当前滑块高亮与脉冲光环；暂停/继续、重置、手动拖动、导师改值或切换课程都会正确接管。演示动效由用户主动触发且可暂停，因此保留；其他界面仍遵循减少动态。
 - **AI 互动演示**：首页选「互动演示」，从题目生成自包含 HTML 演示（主图、滑块、分步提示），在沙箱 iframe 中播放；支持全屏、下载离线 HTML、重新生成和「改一改」。提示词、校验器与滑块主题来自 WeduBoard（AGPL-3.0，见许可）；生成预算 32k token、总时限 4 分钟、空闲 45 秒即判超时，生成后只做结构/脚本/离线安全校验，教学内容仍需核对。
 - **生成实时进度**（来自 WeduBoard 创作面板的做法）：备课/做演示时，面板实时显示模型正在写的内容、已接收字数、平均速度与第几次请求；阶段条随模型步骤推进。超过时限或长时间无输出会明确报错并可重试，不会出现「时间在走但永远转不完」。
+- **答案正确性：独立解题（开启推理）**：备课分两步且并行——快速 planner 写课程结构，同时另开一路**开启推理档位（high）**的独立解题，用完整输出窗口（32k token）把题重新解一遍；lesson 的最终 `answer` 与 `steps` 取自这一路（覆盖 planner 的猜测），校验项里会写明“答案与解题步骤来自开启推理的独立求解”。整节请求时限 240 秒（`KAIQIAO_LESSON_DEADLINE_MS`），planner 自己有 120 秒切片和最多 3 轮校验修正（含针对常见错误的修复提示）；`KAIQIAO_SOLVER=0` 可关闭解题通道，`KAIQIAO_SOLVER_EFFORT`（默认 high）与 `KAIQIAO_PLAN_EFFORT`（默认 none）可调推理档位。
+- **模型 JSON 修复增强**：漏写结尾括号会自动补齐；忘记闭合 `solution` 导致 `visual/tutor/assessment` 被套进 `solution` 时，校验前会把它们提回 `lesson` 顶层；网络瞬断（连接超时/重置）自动重试一次，归类为 `llm_unreachable`。
 - **重试不再提高推理档位**：所有备课/演示调用都用 `reasoning_effort: none`（映射到 DSH 的 `off`）。此前「难题重试时升到 low」会让思考模型把整个输出预算烧在隐藏推理上（实测一次重试 35 秒只产出 15k 字思考、0 字正文，接着 90 秒超时）。
 - **模型 JSON 容错**：字符串里未转义的引号、裸换行/制表符、尾逗号、`<think>` 块和代码围栏会先自动修复再解析；仍失败才触发 JSON 重试。planner 提示词把必填的 `solution` 放到 `visual` 之前并要求完整闭合；自测题 `answer` 写成选项字母（A/B/C/D）时自动映射到对应选项文本。
 - 诊断日志：`~/.dsh/kaiqiao/generation-debug.log` 记录每次模型调用的起止、分片类型计数、结束原因、校验错误与 JSON 解析失败原因（只有大小/类型/错误码，不记录题目、照片或模型答案；`KAIQIAO_DEBUG=0` 关闭）；演示的 `demo-debug.log` 会写明被拒 HTML 命中的具体片段。
@@ -61,16 +63,16 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 在 DSH 插件页「添加插件」填：
 
 ```text
-github:yongyih056-sudo/dsh-kaiqiao#v1.4.1
+github:yongyih056-sudo/dsh-kaiqiao#v1.4.2
 ```
 
 或命令行：
 
 ```powershell
-dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.4.1
+dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.4.2
 ```
 
-当前版本 `1.4.1`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
+当前版本 `1.4.2`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
 
 装完重启 DSH（或刷新页面）。左侧边栏会出现「开窍」；如果没有，点侧边栏的 **更多** 菜单把「开窍」固定回来。
 

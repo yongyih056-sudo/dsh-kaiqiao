@@ -4,6 +4,10 @@
 // Run with: node tests/planner-retry.mjs
 
 import assert from 'node:assert/strict';
+
+// These cases test the planner's own solution path; the independent solution pass is covered in
+// tests/generation-guard.mjs.
+process.env.KAIQIAO_SOLVER = '0';
 import { setDshLlm } from '../app/server/llm.mjs';
 import { planLesson } from '../app/server/pipeline/planner.mjs';
 

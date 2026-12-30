@@ -250,6 +250,14 @@ function callTimeout(timeoutMs, deadline) {
   return Math.max(0, Math.min(base, deadline - Date.now()));
 }
 
+/** A connection-level failure worth one quick retry (not a model timeout or a 4xx). */
+function isTransientNet(e) {
+  if (!(e instanceof LLMError)) return false;
+  if (e.status && e.status >= 400 && e.status < 500) return false;
+  const s = `${e.message || ''} ${e.body || ''} ${e.code || ''} ${e.cause?.code || ''}`;
+  return /fetch failed|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR|Connect Timeout|connect timeout|socket hang up|network/i.test(s);
+}
+
 async function toDshMessages(messages, provider, model) {
   const out = [];
   for (const m of messages || []) {
@@ -539,28 +547,37 @@ export async function chat(opts) {
   const canRetry = () => (deadline - Date.now()) > 15000;
   if (dshLlm) {
     let budget = opts.maxTokens || 8000;
-    for (let bump = 0; bump < 3; bump++) {
+    let bumps = 0;
+    let netRetries = 0;
+    for (;;) {
       const remaining = deadline - Date.now();
       if (remaining <= 0) throw deadlineError(opts.model);
       try {
         const out = await dshStream({ ...opts, timeoutMs: Math.min(total, remaining), maxTokens: budget }, opts.onDelta);
         if (out.finishReason === 'max-tokens') {
-          if (bump < 2 && budget < CAP && canRetry()) { budget = Math.min(budget * 3, CAP); continue; }
+          if (bumps < 2 && budget < CAP && canRetry()) { bumps += 1; budget = Math.min(budget * 3, CAP); continue; }
           throw new LLMError('LLM output truncated (budget exhausted)', { model: readSelection()?.model || opts.model });
         }
         return out;
       } catch (e) {
-        if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2 && budget < CAP && canRetry()) {
+        if (e instanceof LLMError && /truncated before any content/.test(e.message) && bumps < 2 && budget < CAP && canRetry()) {
           // The reply was cut off before any answer text (e.g. a thinking model spent the
           // whole budget on hidden reasoning): give the retry the full output window in one
           // step instead of climbing 6k → 18k → 32k with a fresh request each time.
+          bumps += 1;
           budget = CAP;
+          continue;
+        }
+        // A dropped connection / connect timeout is worth one quick retry while time remains.
+        if (netRetries < 1 && isTransientNet(e) && canRetry()) {
+          netRetries += 1;
+          debugLog('llm', `transient network error, retrying once: ${errLine(e)}`);
+          await new Promise((r) => setTimeout(r, 800));
           continue;
         }
         throw e;
       }
     }
-    throw new LLMError('LLM output truncated (budget exhausted)');
   }
   let budget = opts.maxTokens || 8000;
   for (let bump = 0; bump < 3; bump++) {
@@ -766,6 +783,30 @@ function repairJsonText(s) {
   return out;
 }
 
+/** Append the closing brackets for containers left open at the end of a cut-off reply. */
+function closeOpenContainers(s) {
+  const stack = [];
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (ch === '\\') esc = true;
+      else if (ch === '"') inStr = false;
+      continue;
+    }
+    if (ch === '"') inStr = true;
+    else if (ch === '{') stack.push('}');
+    else if (ch === '[') stack.push(']');
+    else if (ch === '}' || ch === ']') { if (stack[stack.length - 1] === ch) stack.pop(); }
+  }
+  if (!stack.length && !inStr) return s;
+  let out = s.replace(/[\s,]+$/, '');
+  if (inStr) out += '"';
+  return out + stack.reverse().join('');
+}
+
 export function extractJson(text) {
   if (typeof text !== 'string') throw new Error('extractJson: not a string');
   let s = text.trim();
@@ -780,6 +821,9 @@ export function extractJson(text) {
   let r = attempt(s);
   if (r.ok) return r.value;
   r = attempt(repairJsonText(s));
+  if (r.ok) return r.value;
+  // A reply cut off (or missing a closing brace) can be completed by closing open containers.
+  r = attempt(closeOpenContainers(repairJsonText(s)));
   if (r.ok) return r.value;
   const start = s.search(/[{[]/);
   if (start >= 0) {

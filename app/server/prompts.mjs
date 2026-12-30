@@ -253,6 +253,29 @@ assessment 只允许单选题 mcq，0-3 道；没有合适的题就省略或空�
 }
 
 /**
+ * Independent solution pass. Runs with reasoning enabled and a large output budget so the
+ * model actually derives the answer instead of guessing; its answer and steps replace the
+ * planner's solution for the lesson.
+ */
+export function solverMessages({ input, imageDataUrl }) {
+  const system = `你是严谨的理科老师，负责独立、完整地解出题目并核对最终答案。
+要求：
+- 先在心里（隐藏推理）把每一步推导清楚：多步题、多问的题逐问求解，不跳步，不凭感觉猜。
+- 有图时先准确读出图中的点、线、角度和已知条件；图形只是示意，不要把图形比例当成条件。
+- 每一步都复核：把关键数值代回原条件验证；两种算法结果不一致时找出错误并重算。
+- 最终只输出一个 JSON 对象，不要 markdown，不要解释文字：
+{"answer":"逐问给出最终答案，多问分点写全，简洁明确","steps":[{"title":"第 1 步：…","body":"完整推导，写出关键公式和数值"}]}
+- steps 用 2–8 步，把「为什么」和关键计算写清楚，让孩子看完能自己复现；不要出现「猜测」「大概是」这类词。`;
+  let user = `【题目】\n${input || '(见图片)'}\n`;
+  if (imageDataUrl) user += `\n【附图】已附在消息中，请先读图再解题。\n`;
+  user += `\n请解出这道题并输出 JSON。`;
+  const messages = [{ role: 'system', content: system }];
+  if (imageDataUrl) messages.push({ role: 'user', content: [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: imageDataUrl } }] });
+  else messages.push({ role: 'user', content: user });
+  return messages;
+}
+
+/**
  * Interactive demo prompt (ported in spirit from WeduBoard's problem-to-demo flow).
  * The model writes one self-contained HTML fragment; the server validates it and the
  * client runs it in a sandboxed, network-free iframe. This is an independent prompt,

@@ -26,9 +26,9 @@ function isImageFile(file) {
   if (file?.type) return file.type.startsWith('image/');
   return /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp)$/i.test(file?.name || '');
 }
-// Client watchdogs sit a little past the server's own deadline (lesson 150s, demo 240s):
+// Client watchdogs sit a little past the server's own deadline (lesson 240s, demo 240s):
 // the server always ends the request first, this only covers a dropped connection.
-const LESSON_WATCHDOG_MS = 170 * 1000;
+const LESSON_WATCHDOG_MS = 270 * 1000;
 const DEMO_WATCHDOG_MS = 270 * 1000;
 const draftKey = (id) => `kq_draft_v3_${id}`;
 function loadDraft(id) { try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch { return null; } }

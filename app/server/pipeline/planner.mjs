@@ -8,14 +8,24 @@ import { chatJson, MODELS, isAbortError } from '../llm.mjs';
 import { plannerMessages } from '../prompts.mjs';
 import { makeLive } from '../live.mjs';
 import { debugLog, errLine } from '../debug.mjs';
+import { solveProblem, solverEnabled } from './solver.mjs';
 
-// Wall-clock budget for one lesson plan. Every model call (including validation retries,
-// JSON repairs and the budget bumps inside chat()) shares it, so a slow or stuck model
-// ends in a clear timeout instead of a clock that ticks for half an hour.
-export const PLAN_DEADLINE_MS = 150000;
+// Wall-clock budget for one lesson request. The fast planner runs first, then the
+// reasoning-enabled solution pass; every model call (validation retries, JSON repairs,
+// budget bumps) shares this budget, so a slow or stuck model ends in a clear timeout.
+export const PLAN_DEADLINE_MS = 240000;
+// The planner gets its own slice so extra validation retries never push the whole request
+// past the solver's wall clock (they run in parallel).
+const PLANNER_BUDGET_MS = 120000;
+const MAX_ATTEMPTS = 3;
 const PLAN_CALL_TIMEOUT_MS = 90000;
 const PLAN_IDLE_MS = 40000;
 const PLAN_MIN_CALL_MS = 12000;
+// KAIQIAO_PLAN_EFFORT lets the planner think too (off|none|low|high|max; default none).
+function planEffort() {
+  const v = String(process.env.KAIQIAO_PLAN_EFFORT || '').trim().toLowerCase();
+  return ['off', 'none', 'low', 'medium', 'high', 'max'].includes(v) ? v : 'none';
+}
 function planIdleMs() {
   const n = Number(process.env.KAIQIAO_PLAN_IDLE_MS);
   return Number.isFinite(n) && n >= 50 ? n : PLAN_IDLE_MS;
@@ -25,6 +35,25 @@ const DOMAINS = ['math', 'physics', 'chemistry', 'biology', 'chinese', 'english'
 export const TOOLS = new Set(['number_line', 'coordinate_plane', 'bar_model', 'cycle_flow', 'comparison', 'geometry', 'fraction', 'timeline', 'circuit', 'lever', 'chart', 'particles', 'forces', 'place_value', 'vertical']);
 export const ALL_TOOLS = new Set([...TOOLS, 'text_steps']);
 export const INTERACTIVE_TOOLS = new Set(['number_line', 'coordinate_plane', 'bar_model', 'geometry', 'fraction', 'chart', 'particles', 'forces', 'place_value', 'vertical', 'lever', 'circuit']);
+/**
+ * Turn validation errors into concrete repair instructions. The model fixes a named mistake
+ * far more reliably than it interprets the raw English error string.
+ */
+export function fixHints(errors) {
+  const text = (errors || []).map(String);
+  const hints = [];
+  const has = (re) => text.some((e) => re.test(e));
+  if (has(/^solution\b/)) hints.push('必须补上 "solution":{"answer":"…","steps":[{"title":"…","body":"…"}]}（2-6 步，写在 diagnosis 之后），其余内容保持不变。');
+  if (has(/derived must be at the top level of visual/)) hints.push('"derived" 要写在 visual 顶层（与 config 同级），不能放进 config。');
+  if (has(/name collides with a control id/)) hints.push('derived 的键名不能和 controls 的 id 重名，给这些中间量换个名字（例如加后缀 _v）。');
+  if (has(/unknown point /)) hints.push('polygons / segments / angles 里引用的点，必须在 config.points 里用相同的 id 定义（每个点要有 id、x、y）。');
+  if (has(/unknown name /)) hints.push('表达式里的名字必须是 controls 的 id，或 derived 里已经定义过的名字；先在 derived 里定义再引用。');
+  if (has(/no readout changes when any control moves/)) hints.push('至少一个 readout 的 expr 要依赖 controls（通常经 derived 计算），拖动滑块时数值必须变化。');
+  if (has(/^assessment\b/)) hints.push('assessment 的每道题必须是 {"id":"q1","type":"mcq","prompt":"…","options":["…","…"],"answer":"必须是 options 里的某一项原文","explain":"…"}。');
+  if (has(/script syntax error/)) hints.push('脚本有语法错误，请修正括号或引号后重新输出。');
+  return hints.length ? `${hints.join('\n')}\n` : '';
+}
+
 const ID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const isStr = (x) => typeof x === 'string' && x.trim().length > 0;
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -237,6 +266,17 @@ export function validateAndBuild(lesson, visualize) {
   const errors = [];
   const push = (p, m) => errors.push(`${p}: ${m}`);
   if (!lesson || typeof lesson !== 'object') return { ok: false, errors: ['lesson: missing'] };
+
+  // A model that forgets the closing brace of `solution` nests the fields after it inside it
+  // (solution.visual / solution.tutor / solution.assessment). Hoist them back to the lesson.
+  if (lesson.solution && typeof lesson.solution === 'object') {
+    for (const key of ['visual', 'tutor', 'assessment']) {
+      if (lesson[key] === undefined && lesson.solution[key] !== undefined) {
+        lesson[key] = lesson.solution[key];
+        delete lesson.solution[key];
+      }
+    }
+  }
 
   const meta = lesson.meta;
   if (!meta || typeof meta !== 'object') push('meta', 'missing');
@@ -559,7 +599,8 @@ export function answerNearMiss(spec) {
 export async function planLesson({ input, imageDataUrl, visualize = true, hint, signal, onStage = () => {}, onLive = () => {}, deadline }) {
   const t0 = Date.now();
   const limit = Number.isFinite(deadline) ? deadline : t0 + PLAN_DEADLINE_MS;
-  const remaining = () => limit - Date.now();
+  const planLimit = Math.min(limit, t0 + PLANNER_BUDGET_MS);
+  const remaining = () => planLimit - Date.now();
   const timedOut = () => ({ kind: 'error', errorCode: 'llm_timeout', timings: { plan: Date.now() - t0, total: Date.now() - t0 } });
   const model = imageDataUrl ? MODELS.vision : MODELS.architect;
   const live = makeLive({ kind: 'lesson', model, onLive });
@@ -568,24 +609,38 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
   // the retry spend its whole output budget on hidden reasoning (measured: 15k reasoning chars,
   // 0 answer chars, then a 90s timeout) — the correction turn is fast only with reasoning off.
 
+  // The independent solution pass (reasoning on) runs in parallel with the fast planner so the
+  // wall clock is max(planner, solver) instead of their sum. Its progress is only surfaced once
+  // the planner is done, so the panel shows one coherent stream at a time.
+  const solverCtl = new AbortController();
+  const solverSignal = signal ? AbortSignal.any([signal, solverCtl.signal]) : solverCtl.signal;
+  let plannerDone = false;
+  const solverPromise = solverEnabled()
+    ? solveProblem({
+        input, imageDataUrl, signal: solverSignal, deadline: limit,
+        onStage: (stage, detail) => { if (plannerDone) onStage(stage, detail); },
+        onLive: (l) => { if (plannerDone) onLive(l); },
+      }).catch((e) => { if (isAbortError(e) && signal?.aborted) throw e; return null; })
+    : null;
+
   // One planning pass (up to 2 model calls). Returns a final result, or { retry: true, errors }
   // when both calls produced a lesson that failed validation.
   const tryPlan = async (vis) => {
     let messages = plannerMessages({ input, imageDataUrl, visualize: vis, hint });
     let lastErrors = [];
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
       const left = remaining();
       if (left < PLAN_MIN_CALL_MS) return timedOut();
       let out;
       try {
-        const effort = 'none';
+        const effort = planEffort();
         // Keep one slice of the budget for the correction turn so a slow first answer can
         // still be fixed; the last allowed attempt may use whatever is left.
-        const slice = attempt === 0 && left > PLAN_CALL_TIMEOUT_MS + 20000 ? PLAN_CALL_TIMEOUT_MS : left;
+        const slice = attempt === 0 ? Math.min(PLAN_CALL_TIMEOUT_MS, left) : Math.min(60000, left);
         if (attempt > 0) onStage('plan', '正在按校验意见修正…');
         out = await chatJson({
-          model, messages, temperature: 0.35, maxTokens: vis ? 6000 : 3500,
+          model, messages, temperature: 0.35, maxTokens: planEffort() === 'none' || planEffort() === 'off' ? (vis ? 6000 : 3500) : 32000,
           timeoutMs: Math.min(slice, PLAN_CALL_TIMEOUT_MS), idleTimeoutMs: planIdleMs(), deadline: limit,
           retries: 2, signal, extra: { reasoning_effort: effort },
           onDelta: (_piece, full) => live.update(full),
@@ -593,7 +648,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
       } catch (e) {
         if (isAbortError(e)) throw e;
         const status = Number(e?.status || 0);
-        const netErr = /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|network/i.test(`${e?.message || ''} ${e?.cause?.code || ''}`);
+        const netErr = /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ETIMEDOUT|UND_ERR|Connect Timeout|connect timeout|socket hang up|network/i.test(`${e?.message || ''} ${e?.cause?.code || ''} ${e?.body || ''}`);
         const errorCode = netErr ? 'llm_unreachable' : status === 413 ? 'image_rejected' : status === 402 || status === 403 || status === 401 ? 'llm_unavailable' : status === 429 ? 'llm_busy' : status === 408 || status === 504 ? 'llm_timeout' : 'generation_failed';
         debugLog('planner', `call-error attempt=${attempt + 1} vis=${vis} code=${errorCode} ${errLine(e)} elapsed=${Date.now() - t0}ms`);
         return { kind: 'error', errorCode, timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
@@ -635,9 +690,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
         lastErrors = ['kind: must be lesson | homework | none'];
       }
       if (attempt === 0) {
-        const fixHint = lastErrors.some((e) => String(e).startsWith('solution'))
-          ? '必须补上 "solution":{"answer":"…","steps":[{"title":"…","body":"…"}]}（2-6 步，写在 diagnosis 之后），其余内容保持不变。\n'
-          : '';
+        const fixHint = fixHints(lastErrors);
         messages = [
           ...messages,
           { role: 'assistant', content: JSON.stringify(j).slice(0, 5000) },
@@ -648,17 +701,58 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
     return { retry: true, errors: lastErrors };
   };
 
+  // The planner's own solution is a fast guess. For a finished lesson, run the independent
+  // solution pass (reasoning on, full output window) and let its answer + steps own the
+  // solution — a wrong answer is worse than a slower one.
+  const finalize = async (result) => {
+    plannerDone = true;
+    if (!result || result.kind !== 'lesson' || !result.spec || !solverPromise) {
+      solverCtl.abort(); // homework / none / error: the solution pass is not needed
+      return result;
+    }
+    if (limit - Date.now() < 15000) { solverCtl.abort(); return result; }
+    onStage('solve', '正在独立解题，核对答案…');
+    let ref = null;
+    try {
+      ref = await solverPromise;
+    } catch (e) {
+      if (isAbortError(e)) throw e;
+      ref = null;
+    }
+    if (!ref) return result;
+    const v = result.verification || {};
+    result.spec.solution = {
+      answer: ref.answer,
+      steps: ref.steps && ref.steps.length ? ref.steps : result.spec.solution.steps,
+    };
+    const misses = answerNearMiss(result.spec);
+    const checks = (v.checks || []).filter((c) => !/^答案中的大整数/.test(c.desc || ''));
+    checks.push({ desc: '答案中的大整数与读数/推导无明显矛盾（启发式，不保证符号答案正确）', pass: misses.length === 0, detail: misses.length ? `答案里的 ${misses[0].answer} 与读数 ${misses[0].computed} 不一致` : '' });
+    checks.push({ desc: '答案与解题步骤来自开启推理的独立求解（已核对）', pass: true, detail: '' });
+    result.verification = {
+      ...v,
+      status: misses.length === 0 ? 'verified' : 'checks_failed',
+      checks,
+      allChecksPass: misses.length === 0,
+      models: { ...(v.models || {}), solver: ref.model, solverEffort: ref.effort },
+      timings: { ...(v.timings || {}), total: Date.now() - t0, solver: ref.elapsedMs },
+    };
+    return result;
+  };
+
   onStage('understand', visualize ? '正在选择合适的形象化工具…' : '正在整理讲解思路…');
   const first = await tryPlan(visualize);
-  if (!first.retry) return first;
+  if (!first.retry) return finalize(first);
   // Fallback: a plain text lesson is far easier to get right than a visual spec — try once before giving up.
   if (visualize && remaining() >= PLAN_MIN_CALL_MS) {
     onStage('understand', '换一种更稳的讲法…');
     const second = await tryPlan(false);
-    if (!second.retry) return { ...second, fallback: { from: 'visual', errors: first.errors.slice(0, 8) } };
+    if (!second.retry) return finalize({ ...second, fallback: { from: 'visual', errors: first.errors.slice(0, 8) } });
+    solverCtl.abort();
     return { kind: 'error', errorCode: 'generation_failed', detail: second.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
   }
-  if (visualize && remaining() < PLAN_MIN_CALL_MS) return timedOut();
+  if (visualize && remaining() < PLAN_MIN_CALL_MS) { solverCtl.abort(); return timedOut(); }
+  solverCtl.abort();
   return { kind: 'error', errorCode: 'generation_failed', detail: first.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
 }
 

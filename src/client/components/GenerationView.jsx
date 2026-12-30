@@ -19,7 +19,7 @@ const DEMO_STEPS = [
 ];
 
 function stepOf(stage) {
-  if (stage === 'understand' || stage === 'design' || stage === 'build') return 1;
+  if (stage === 'understand' || stage === 'design' || stage === 'build' || stage === 'solve') return 1;
   if (stage === 'verify' || stage === 'repair' || stage === 'check') return 2;
   return 0;
 }

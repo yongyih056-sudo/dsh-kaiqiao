@@ -17,7 +17,7 @@ process.env.KAIQIAO_DEMO_DEADLINE_MS = '4000';
 
 const { handler } = await import('../app/server/app.mjs');
 const { setDshLlm, chat, LLMError, extractJson } = await import('../app/server/llm.mjs');
-const { planLesson, PLAN_DEADLINE_MS, resolveMcqAnswer } = await import('../app/server/pipeline/planner.mjs');
+const { planLesson, PLAN_DEADLINE_MS, resolveMcqAnswer, validateAndBuild } = await import('../app/server/pipeline/planner.mjs');
 const { livePreview, makeLive, stripThinking } = await import('../app/server/live.mjs');
 
 const results = [];
@@ -30,10 +30,25 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // ---------- mock DSH llm ----------
 let calls = 0;
 let behavior = () => ({ type: 'text', text: 'ok' });
+let solverReply = null; // set to a JSON string to answer the independent solution pass
+let solverEffortSeen = [];
 const llm = {
-  async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }] } }; },
-  stream() {
+  async resolveModelInfo() { return { reasoning: { efforts: [{ id: 'off' }, { id: 'low' }, { id: 'high' }] } }; },
+  stream(options) {
     calls += 1;
+    const sysMsg = options.messages?.find((m) => m.role === 'system')?.content;
+    const system = typeof sysMsg === 'string' ? sysMsg : Array.isArray(sysMsg) ? sysMsg.map((b) => b?.text || '').join('') : '';
+    const isSolver = system.includes('独立、完整地解出题目');
+    if (isSolver) {
+      solverEffortSeen.push(options.reasoningEffort || '');
+      if (solverReply !== null) {
+        return (async function* () {
+          yield { type: 'text-delta', index: 0, text: solverReply };
+          yield { type: 'usage', usage: { inputTokens: 1, outputTokens: 1 } };
+          yield { type: 'finish', reason: { kind: 'stop' } };
+        })();
+      }
+    }
     const plan = behavior();
     if (plan.type === 'stall') {
       // One delta, then the provider stops sending without ever closing the stream.
@@ -213,6 +228,34 @@ try {
   }
 
   check('default lesson deadline is a bounded value', Number.isFinite(PLAN_DEADLINE_MS) && PLAN_DEADLINE_MS > 0 && PLAN_DEADLINE_MS <= 300000, String(PLAN_DEADLINE_MS));
+
+  // 13. A missing closing brace and fields mis-nested under solution are repaired.
+  {
+    const cut = '{"kind":"lesson","lesson":{"meta":{"title":"t"},"solution":{"answer":"2","steps":[{"title":"a","body":"b"}],"visual":{"tool":"text_steps"},"tutor":{"opening":"o"}}}';
+    const j = extractJson(cut);
+    check('extractJson closes a missing final brace', j?.lesson?.solution?.visual?.tool === 'text_steps', JSON.stringify(j).slice(0, 90));
+    const parsed = JSON.parse(lesson('一次函数'));
+    const L = parsed.lesson;
+    L.solution.visual = L.visual; delete L.visual;
+    L.solution.tutor = L.tutor; delete L.tutor;
+    L.solution.assessment = L.assessment; delete L.assessment;
+    const res = validateAndBuild(L, true);
+    check('validateAndBuild hoists visual/tutor/assessment nested inside solution', res.ok && res.spec.experience.visual.tool === 'number_line', JSON.stringify(res.ok ? res.spec.experience.visual.tool : res.errors));
+  }
+
+  // 12. The independent solution pass (reasoning on) owns the lesson's final answer.
+  {
+    process.env.KAIQIAO_LESSON_DEADLINE_MS = '30000';
+    solverReply = JSON.stringify({ answer: 'HF=2', steps: [{ title: '第 1 步：证角', body: '由外角得 ∠AFB=2∠ACB' }, { title: '第 2 步：算线段', body: '两式相减得 HF=2' }] });
+    solverEffortSeen = [];
+    behavior = () => ({ type: 'text', text: lesson('一次函数') });
+    const r = await post('/api/kaiqiao/lesson', { input: '等腰三角形综合题' });
+    const done = r.lines.find((e) => e.done);
+    const s = done?.session;
+    check('solver answer and steps replace the planner solution', s?.spec?.solution?.answer === 'HF=2' && s?.spec?.solution?.steps?.length === 2 && s.spec.solution.steps[0].title === '第 1 步：证角', JSON.stringify(s?.spec?.solution?.answer));
+    check('solver runs with reasoning high and is recorded in verification', solverEffortSeen.includes('high') && s?.verification?.models?.solver === 'mock-model', JSON.stringify({ efforts: solverEffortSeen, models: s?.verification?.models }));
+    solverReply = null;
+  }
 
   // 10. Model JSON repair: raw quotes/newlines inside strings, trailing commas, think blocks.
   {
