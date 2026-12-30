@@ -10,7 +10,7 @@ import http from 'node:http';
 process.env.KAIQIAO_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'kaiqiao-demo-test-'));
 const { handler } = await import('../app/server/app.mjs');
 const { setDshLlm } = await import('../app/server/llm.mjs');
-const { generateDemo, checkDemoHtml } = await import('../app/server/pipeline/demo.mjs');
+const { generateDemo, checkDemoHtml, normalizeDemoHtml } = await import('../app/server/pipeline/demo.mjs');
 const { demoMessages } = await import('../app/server/prompts.mjs');
 const { buildDemoSrcDoc, buildStandaloneDemo, DEMO_POLICY } = await import('../src/client/lib/demo.js');
 const { getSession } = await import('../app/server/store.mjs');
@@ -63,6 +63,9 @@ async function postDemo(body) {
 try {
   // Static validation.
   check('valid demo HTML passes static checks', checkDemoHtml(VALID_HTML).length === 0, checkDemoHtml(VALID_HTML).join('; '));
+  const fullDoc = `<!doctype html><html><head><meta charset="utf-8"><title>x</title><style>.x{color:red}</style></head><body><canvas></canvas><input type="range"><script>document.querySelector("canvas");</script></body></html>`;
+  const normalized = normalizeDemoHtml(fullDoc);
+  check('full HTML document is normalized to a safe fragment', !/<html|<head|<body|<meta|<!doctype/i.test(normalized) && normalized.includes('<canvas>') && normalized.includes('.x{color:red}') && checkDemoHtml(normalized).length === 0, normalized.slice(0, 120));
   for (const [name, html] of [
     ['full document', '<!doctype html><html><body><canvas></canvas><script>1</script></body></html>'],
     ['external script', '<canvas></canvas><script src="https://x.test/a.js"></script>'],

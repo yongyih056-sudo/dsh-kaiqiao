@@ -1,6 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import { setDshLlm } from './app/server/llm.mjs';
+import { publicErrorForCode } from './app/server/errors.mjs';
 
 export const name = 'dsh-kaiqiao';
 export const inject = ['llm', 'agentDefaultModel', 'attachments', 'tools'];
@@ -24,6 +25,7 @@ export async function apply(ctx) {
   const { handler } = await import('./app/server/app.mjs');
   const { closeAllRelays } = await import('./app/server/relay.mjs');
   const { planLesson } = await import('./app/server/pipeline/planner.mjs');
+  const { generateDemo } = await import('./app/server/pipeline/demo.mjs');
   const { checkHomework } = await import('./app/server/pipeline/triage.mjs');
   const { createSession } = await import('./app/server/store.mjs');
   ctx.effect(() => () => { closeAllRelays(); });
@@ -102,9 +104,65 @@ export async function apply(ctx) {
 
   const tools = ctx.get('tools');
   if (tools) {
+    const demoTool = {
+      name: 'kaiqiao_demo',
+      description: 'Generate an interactive HTML demo (a hands-on presentation) for one specific problem or concept. Use when the user asks for an interactive presentation/demo or a WeduBoard-style courseware. Returns a session id; tell the user to open the KaiQiao panel and find it under 最近的问题. For regular interactive lessons use kaiqiao_lesson.',
+      parameters: {
+        type: 'object',
+        properties: {
+          input: { type: 'string', description: 'The specific problem or concept to turn into an interactive demo.' },
+          imageDataUrl: { type: 'string', description: 'Optional image data URL of the problem.' },
+          request: { type: 'string', description: 'Optional extra request, e.g. what to emphasize or change.' },
+        },
+        required: [],
+      },
+      output: {
+        schema: { type: 'object', additionalProperties: true },
+        render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }],
+      },
+      presentCall: (args) => {
+        const { imageDataUrl, ...rest } = args && typeof args === 'object' ? args : {};
+        return { card: 'generic', title: 'KaiQiao interactive demo', kind: 'other', rawInput: rest };
+      },
+      execute: async (raw, exec) => {
+        if (raw?.input !== undefined && raw?.input !== null && typeof raw.input !== 'string') throw new Error('input must be a string.');
+        if (raw?.imageDataUrl !== undefined && raw?.imageDataUrl !== null && typeof raw.imageDataUrl !== 'string') throw new Error('imageDataUrl must be a string.');
+        const input = String(raw?.input || '').trim();
+        const imageDataUrl = typeof raw?.imageDataUrl === 'string' ? raw.imageDataUrl : undefined;
+        const request = String(raw?.request || '').trim();
+        if (!input && !imageDataUrl) throw new Error('Provide input or imageDataUrl.');
+        if (input.length > 20000) throw new Error('The problem description is too long; please keep it under 20,000 characters.');
+        if (request.length > 2000) throw new Error('The request is too long; please keep it under 2,000 characters.');
+        if (imageDataUrl !== undefined) {
+          if (!/^data:image\/(png|jpe?g|webp|gif);base64,/i.test(imageDataUrl)) throw new Error('imageDataUrl must be a base64 image data URL (PNG, JPEG, WebP or GIF).');
+          if (imageDataUrl.length > 12 * 1024 * 1024) throw new Error('The image is too large; please provide a smaller photo.');
+        }
+        const signal = exec?.signal;
+        throwIfAborted(signal);
+        const out = await generateDemo({ input, imageDataUrl, request, signal });
+        throwIfAborted(signal);
+        if (out.kind !== 'demo') {
+          const err = publicErrorForCode(out.errorCode || 'generation_failed');
+          throw new Error(out.errorCode === 'generation_failed' ? '这次没能生成互动演示，请再试一次。' : err.message);
+        }
+        const d = out.demo;
+        const session = createSession({
+          kind: 'demo', title: d.title || '互动演示', input: input || d.question || d.title,
+          hasImage: Boolean(imageDataUrl), learnerId: 'default',
+          spec: {
+            meta: { title: d.title, subject: d.subject, summary: d.summary, domain: 'other', question: d.question || input },
+            experience: { kind: 'demo', html: d.html, title: d.title },
+            contract: { vars: [] }, solution: { answer: '', steps: [] },
+            tutor: { opening: '', followups: [] }, assessment: [],
+          },
+          verification: out.verification, messages: [],
+        });
+        return { ok: true, kind: 'demo', sessionId: session.id, title: session.title };
+      },
+    };
     const registry = {
-      get: (name) => (name === 'kaiqiao_lesson' ? tool : undefined),
-      getAll: () => [tool],
+      get: (name) => (name === 'kaiqiao_lesson' ? tool : name === 'kaiqiao_demo' ? demoTool : undefined),
+      getAll: () => [tool, demoTool],
     };
     ctx.effect(() => tools.include(registry));
   }

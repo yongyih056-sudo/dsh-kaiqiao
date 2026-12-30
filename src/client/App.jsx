@@ -270,6 +270,8 @@ export default function App() {
     setNotice(null);
     setGenerating({ kind: 'demo', input: txt, image: imageDataUrl || null, stage: 'read', detail: '正在准备…', startedAt: Date.now(), request: request || '' });
     const fail = (n) => { setNotice(n); };
+    let timedOut = false;
+    const watchdog = window.setTimeout(() => { timedOut = true; ctl.abort(); }, 9.5 * 60 * 1000);
     try {
       const final = await requestDemo({
         input: txt, imageDataUrl: imageDataUrl || undefined, request: request || undefined,
@@ -291,11 +293,17 @@ export default function App() {
       if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;
       restoreAttempt(attempt);
+      if (timedOut) {
+        fail({ tone: 'error', title: '生成超时了', message: '模型没有在时限内返回完整的互动演示。你的问题还在，再试一次；也可以把题目写得更具体一点。', retry: 'start' });
+        return;
+      }
       if (e?.name === 'AbortError') {
         fail({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。', retry: 'start' });
         return;
       }
       fail({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: 'start' });
+    } finally {
+      window.clearTimeout(watchdog);
     }
   }, [imageBusy, restoreAttempt, applySession, upsertSession, refreshSessions, flash]);
 
