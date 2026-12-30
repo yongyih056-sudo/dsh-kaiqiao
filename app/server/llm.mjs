@@ -192,21 +192,61 @@ function abortError() {
   return e;
 }
 
-/** Link an outer AbortSignal to a fresh controller + timeout. Returns { ctl, cleanup, timedOut }. */
-function makeController(timeoutMs, outerSignal) {
+// A stream that stops producing chunks (provider stall, dead proxy connection, a gateway that
+// keeps the socket open) used to burn the whole per-call timeout silently. An idle timeout
+// turns that into a fast, retryable failure.
+export const DEFAULT_IDLE_TIMEOUT_MS = 45000;
+
+/**
+ * Link an outer AbortSignal to a fresh controller + total timeout + idle timeout.
+ * Returns { ctl, cleanup, state, touch }: call `touch()` on every received chunk to reset
+ * the idle timer. `state.timedOut` / `state.idle` say which limit stopped the call.
+ */
+function makeController(timeoutMs, outerSignal, idleMs = 0) {
   const ctl = new AbortController();
-  const state = { timedOut: false };
-  const timer = setTimeout(() => { state.timedOut = true; ctl.abort(); }, timeoutMs);
+  const state = { timedOut: false, idle: false };
+  let timer = null;
+  let idleTimer = null;
+  const stop = (why) => {
+    if (ctl.signal.aborted) return;
+    state[why] = true;
+    ctl.abort();
+  };
+  if (Number.isFinite(timeoutMs) && timeoutMs > 0) timer = setTimeout(() => stop('timedOut'), timeoutMs);
+  const touch = () => {
+    if (!(idleMs > 0) || ctl.signal.aborted) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(() => stop('idle'), idleMs);
+  };
+  touch();
   const onAbort = () => ctl.abort();
   if (outerSignal) {
     if (outerSignal.aborted) ctl.abort();
     else outerSignal.addEventListener('abort', onAbort, { once: true });
   }
   const cleanup = () => {
-    clearTimeout(timer);
+    if (timer) clearTimeout(timer);
+    if (idleTimer) clearTimeout(idleTimer);
+    timer = null;
+    idleTimer = null;
     if (outerSignal) outerSignal.removeEventListener('abort', onAbort);
   };
-  return { ctl, cleanup, state };
+  return { ctl, cleanup, state, touch };
+}
+
+function idleTimeoutError(model) {
+  return new LLMError('LLM stream stalled (no output)', { status: 504, model, body: 'idle_timeout' });
+}
+
+function deadlineError(model) {
+  return new LLMError('LLM deadline exceeded', { status: 504, model, body: 'deadline' });
+}
+
+/** Remaining wall-clock budget for one call, or the plain timeout when there is no deadline. */
+function callTimeout(timeoutMs, deadline) {
+  const base = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 180000;
+  if (!Number.isFinite(deadline)) return base;
+  return Math.max(0, Math.min(base, deadline - Date.now()));
 }
 
 async function toDshMessages(messages, provider, model) {
@@ -385,14 +425,18 @@ async function dshStream(opts, onDelta) {
   if (!provider || !model) throw new LLMError('DSH default model is not configured');
   if (opts.signal?.aborted) throw abortError();
 
-  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 180000;
-  const { ctl, cleanup, state } = makeController(timeoutMs, opts.signal);
+  const timeoutMs = callTimeout(opts.timeoutMs, opts.deadline);
+  if (timeoutMs <= 0) throw deadlineError(model);
+  const idleMs = Number.isFinite(opts.idleTimeoutMs) && opts.idleTimeoutMs > 0 ? opts.idleTimeoutMs : DEFAULT_IDLE_TIMEOUT_MS;
+  const { ctl, cleanup, state, touch } = makeController(timeoutMs, opts.signal, idleMs);
   let iterator = null;
   try {
     const reasoningEffort = await dshReasoningEffort(
       opts.extra?.reasoning_effort, provider, model, selection.reasoningEffort, ctl.signal,
     );
+    touch();
     const messages = await raceAbort(toDshMessages(opts.messages, provider, model), ctl.signal);
+    touch();
     if (ctl.signal.aborted) throw abortError();
 
     const assembler = new BlockAssembler();
@@ -411,6 +455,7 @@ async function dshStream(opts, onDelta) {
     for (;;) {
       const next = await nextWithAbort(iterator, ctl.signal);
       if (next.done) break;
+      touch();
       const chunk = next.value;
       assembler.push(chunk);
       if (chunk.type === 'text-delta') {
@@ -420,6 +465,7 @@ async function dshStream(opts, onDelta) {
     }
 
     if (opts.signal?.aborted) throw abortError();
+    if (state.idle) throw idleTimeoutError(model);
     if (state.timedOut) throw new LLMError('LLM request timed out', { status: 504, model });
 
     const finish = assembler.finish;
@@ -441,6 +487,7 @@ async function dshStream(opts, onDelta) {
     return { content, reasoning, usage: assembler.usage || {}, model, finishReason: finish.kind };
   } catch (e) {
     if (opts.signal?.aborted) throw abortError();
+    if (state.idle) throw idleTimeoutError(model);
     if (state.timedOut) throw new LLMError('LLM request timed out', { status: 504, model });
     if (e instanceof LLMError) throw e;
     if (isAbortError(e)) throw abortError();
@@ -457,6 +504,11 @@ async function dshStream(opts, onDelta) {
 
 /**
  * One chat completion call.
+ *
+ * A call is bounded twice: `timeoutMs` per request and an optional absolute `deadline`
+ * (epoch ms) for the whole caller — a retry with a bigger token budget never runs past it.
+ * `onDelta(text, fullText)` receives streamed text in DSH mode so a UI can show progress.
+ *
  * @param {object} opts
  * @param {string} opts.model
  * @param {Array} opts.messages
@@ -464,22 +516,36 @@ async function dshStream(opts, onDelta) {
  * @param {number} [opts.maxTokens]
  * @param {boolean} [opts.json]
  * @param {number} [opts.timeoutMs]
+ * @param {number} [opts.idleTimeoutMs]
+ * @param {number} [opts.deadline] absolute epoch ms; no request (or retry) starts after it
  * @param {AbortSignal} [opts.signal]
  * @param {object} [opts.extra]
+ * @param {(delta: string, full: string) => void} [opts.onDelta]
  */
 export async function chat(opts) {
+  const deadline = Number.isFinite(opts.deadline) ? opts.deadline : Infinity;
+  const total = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : 180000;
+  // DSH caps one reply by the model's output window (≤ 32768 tokens); asking for more is
+  // pointless, and a budget bump only helps when the request was below that cap.
+  const CAP = 32000;
+  const canRetry = () => (deadline - Date.now()) > 15000;
   if (dshLlm) {
     let budget = opts.maxTokens || 8000;
     for (let bump = 0; bump < 3; bump++) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) throw deadlineError(opts.model);
       try {
-        const out = await dshStream({ ...opts, maxTokens: budget });
+        const out = await dshStream({ ...opts, timeoutMs: Math.min(total, remaining), maxTokens: budget }, opts.onDelta);
         if (out.finishReason === 'max-tokens') {
-          if (bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
+          if (bump < 2 && budget < CAP && canRetry()) { budget = Math.min(budget * 3, CAP); continue; }
           throw new LLMError('LLM output truncated (budget exhausted)', { model: readSelection()?.model || opts.model });
         }
         return out;
       } catch (e) {
-        if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
+        if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2 && budget < CAP && canRetry()) {
+          budget = Math.min(budget * 3, CAP);
+          continue;
+        }
         throw e;
       }
     }
@@ -487,11 +553,17 @@ export async function chat(opts) {
   }
   let budget = opts.maxTokens || 8000;
   for (let bump = 0; bump < 3; bump++) {
+    if (deadline - Date.now() <= 0) throw deadlineError(opts.model);
     try {
-      return await chatOnce({ ...opts, maxTokens: budget });
+      const out = await chatOnce({ ...opts, maxTokens: budget, timeoutMs: Math.min(total, Math.max(0, deadline - Date.now())) });
+      if (out.content) opts.onDelta?.(out.content, out.content);
+      return out;
     } catch (e) {
       // reasoning models can spend the whole budget on hidden reasoning: retry with a bigger budget
-      if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2) { budget = Math.min(budget * 3, 64000); continue; }
+      if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2 && budget < CAP && canRetry()) {
+        budget = Math.min(budget * 3, CAP);
+        continue;
+      }
       throw e;
     }
   }
@@ -501,6 +573,7 @@ export async function chat(opts) {
 async function chatOnce({ model, messages, temperature = 0.4, maxTokens = 8000, json = false, timeoutMs = 180000, retries = 3, extra = {}, signal }) {
   if (!BASE_URL || !API_KEY) throw new LLMError('LLM endpoint is not configured (.env: LLM_BASE_URL / LLM_API_KEY)');
   if (signal?.aborted) throw abortError();
+  if (!(timeoutMs > 0)) throw deadlineError(model);
   const body = {
     model,
     messages,
@@ -555,8 +628,8 @@ async function chatOnce({ model, messages, temperature = 0.4, maxTokens = 8000, 
  * Streaming chat completion (OpenAI SSE). Calls onDelta(deltaText, fullText) as tokens arrive.
  * Falls back to a normal response if the provider ignores stream:true.
  */
-export async function chatStream({ model, messages, temperature = 0.4, maxTokens = 4000, json = false, timeoutMs = 120000, retries = 1, extra = {}, signal, onDelta }) {
-  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal, extra, timeoutMs }, onDelta);
+export async function chatStream({ model, messages, temperature = 0.4, maxTokens = 4000, json = false, timeoutMs = 120000, retries = 1, extra = {}, signal, onDelta, deadline, idleTimeoutMs }) {
+  if (dshLlm) return dshStream({ model, messages, temperature, maxTokens, signal, extra, timeoutMs, deadline, idleTimeoutMs }, onDelta);
   if (!BASE_URL || !API_KEY) throw new LLMError('LLM endpoint is not configured (.env: LLM_BASE_URL / LLM_API_KEY)');
   if (signal?.aborted) throw abortError();
   const body = { model, messages, temperature, max_tokens: maxTokens, stream: true, ...extra };
@@ -564,7 +637,10 @@ export async function chatStream({ model, messages, temperature = 0.4, maxTokens
 
   let lastErr;
   for (let attempt = 0; attempt < Math.max(1, retries); attempt++) {
-    const { ctl, cleanup, state } = makeController(timeoutMs, signal);
+    const left = callTimeout(timeoutMs, deadline);
+    if (left <= 0) throw deadlineError(model);
+    const idleMs = Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0 ? idleTimeoutMs : DEFAULT_IDLE_TIMEOUT_MS;
+    const { ctl, cleanup, state, touch } = makeController(left, signal, idleMs);
     try {
       const res = await fetch(`${BASE_URL}/chat/completions`, {
         method: 'POST',
@@ -597,6 +673,7 @@ export async function chatStream({ model, messages, temperature = 0.4, maxTokens
       for (;;) {
         const { value, done } = await reader.read();
         if (done) break;
+        touch();
         buf += dec.decode(value, { stream: true });
         let nl;
         while ((nl = buf.indexOf('\n')) >= 0) {
@@ -623,7 +700,8 @@ export async function chatStream({ model, messages, temperature = 0.4, maxTokens
     } catch (e) {
       cleanup();
       if (signal?.aborted) throw abortError();
-      lastErr = state.timedOut ? new LLMError('LLM request timed out', { status: 504, model }) : e;
+      if (state.idle) lastErr = idleTimeoutError(model);
+      else lastErr = state.timedOut ? new LLMError('LLM request timed out', { status: 504, model }) : e;
       if (e instanceof LLMError && e.status && e.status >= 400 && e.status < 500 && e.status !== 429 && e.status !== 408) throw e;
       if (attempt < retries - 1) await new Promise((r) => setTimeout(r, 500));
     }

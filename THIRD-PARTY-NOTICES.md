@@ -18,9 +18,18 @@ used for the AI interactive-demo prompt, validation and slider theme.
     from `server/src/routes/creation.ts`; the JSON output line additionally asks for
     `subject`, `summary` and `question`, and a compact-size note is appended.
   - `app/server/demo-vendor/NOTICE` — upstream EduLab notice (also included below).
+  - `app/server/live.mjs` — the live generation-progress pattern (streamed answer preview,
+    character count, output speed, request-attempt counter, "still waiting for the first
+    token" state) adapted from WeduBoard's `server/src/llm.ts` (`onProgress`/`onSpeed`),
+    `server/src/routes/creation.ts` (`modelProgress`) and `web/src/creation/Generation.tsx`.
+    The total + idle timeout split in `app/server/llm.mjs` follows the same upstream file
+    (`requestOnce`: total timer + idle timer reset on every chunk).
+  - `src/client/components/GenerationView.jsx` — the live output panel layout and wording
+    follow WeduBoard's creation `Generation` component, restyled with KaiQiao's own tokens.
 - Modifications: the copied vendor files are used unchanged except for their import paths;
-  the prompt is adapted as described above. KaiQiao's own UI, DSH integration, pipeline
-  wrapper, tests and license text are separate.
+  the prompt is adapted as described above; the progress/timeout pattern is reimplemented
+  in KaiQiao's own module rather than copied file-for-file. KaiQiao's own UI, DSH
+  integration, pipeline wrapper, tests and license text are separate.
 
 ## EduLab (bundled by WeduBoard)
 

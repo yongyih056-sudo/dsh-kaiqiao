@@ -1,15 +1,15 @@
 // 开窍 KaiQiao — API-only handler, mounted by the DSH plugin.
 
 import { llmConfigured, isLlmLocal, MODELS, chat } from './llm.mjs';
-import { planLesson, generateLesson } from './pipeline/planner.mjs';
+import { planLesson, generateLesson, PLAN_DEADLINE_MS } from './pipeline/planner.mjs';
 import { tutorReply } from './pipeline/tutor.mjs';
-import { quickTriage, checkHomework } from './pipeline/triage.mjs';
+import { quickTriage, checkHomework, HOMEWORK_DEADLINE_MS } from './pipeline/triage.mjs';
 import { gradeAnswers, summarize, quizQuestions } from './pipeline/assess.mjs';
 import { createSession, getSession, saveSession, listSessions, deleteSession, cleanupInvalidSessions, isValidSession, isSessionDeleted, markSessionDeleted } from './store.mjs';
 import { publicError, publicErrorForCode, logError, isAbort } from './errors.mjs';
 import { listLibrary, matchLibrary, normalizeQuestion } from './library.mjs';
 import { createRelay, getRelay, closeRelay } from './relay.mjs';
-import { generateDemo, checkDemoHtml, MAX_DEMO_HTML } from './pipeline/demo.mjs';
+import { generateDemo, checkDemoHtml, MAX_DEMO_HTML, DEMO_DEADLINE_MS } from './pipeline/demo.mjs';
 
 const routes = [];
 function get(path, handler) { routes.push({ method: 'GET', path, handler }); }
@@ -209,6 +209,34 @@ function ndjson(res) {
   return (obj) => { try { if (!res.writableEnded) res.write(JSON.stringify(obj) + '\n'); } catch { /* client gone */ } };
 }
 
+function envMs(name, fallback) {
+  const n = Number(process.env[name]);
+  return Number.isFinite(n) && n >= 1000 ? n : fallback;
+}
+/** Wall clock for one lesson request (all model calls included). */
+export function lessonDeadlineMs() { return envMs('KAIQIAO_LESSON_DEADLINE_MS', PLAN_DEADLINE_MS); }
+/** Wall clock for one demo request. */
+export function demoDeadlineMs() { return envMs('KAIQIAO_DEMO_DEADLINE_MS', DEMO_DEADLINE_MS); }
+/** Wall clock for one homework check. */
+export function homeworkDeadlineMs() { return envMs('KAIQIAO_HOMEWORK_DEADLINE_MS', HOMEWORK_DEADLINE_MS); }
+
+/**
+ * Last-resort stop for a streaming response: whatever the pipeline is doing, the browser
+ * gets a terminal error event and the response ends at the deadline. Closing the response
+ * also aborts the in-flight model call (abortOnClose). Cleared when the response finishes.
+ */
+function deadlineGuard(res, send, ms, code = 'llm_timeout') {
+  const timer = setTimeout(() => {
+    try { send({ error: publicErrorForCode(code) }); } catch { /* client gone */ }
+    try { if (!res.writableEnded) res.end(); } catch { /* closed */ }
+  }, Math.max(1000, ms));
+  timer.unref?.();
+  const clear = () => clearTimeout(timer);
+  res.once('close', clear);
+  res.once('finish', clear);
+  return clear;
+}
+
 // ---------- health / library ----------
 get('/api/kaiqiao/health', (req, res) => {
   res.json({
@@ -320,6 +348,8 @@ post('/api/kaiqiao/lesson', async (req, res) => {
   }
 
   const ctl = abortOnClose(res);
+  const deadline = Date.now() + lessonDeadlineMs();
+  deadlineGuard(res, send, deadline - Date.now() + 4000);
   try {
     // 3) Obvious small talk never reaches a model.
     const quick = quickTriage({ input: text, imageDataUrl });
@@ -329,7 +359,11 @@ post('/api/kaiqiao/lesson', async (req, res) => {
     }
 
     send({ stage: 'read', detail: imageDataUrl ? '正在看清照片里的题目…' : '正在读懂你的问题…' });
-    const planned = await planLesson({ input: text, imageDataUrl, visualize, hint: hintText || undefined, signal: ctl.signal, onStage: (stage, detail) => send({ stage, detail }) });
+    const planned = await planLesson({
+      input: text, imageDataUrl, visualize, hint: hintText || undefined, signal: ctl.signal, deadline,
+      onStage: (stage, detail) => send({ stage, detail }),
+      onLive: (live) => send({ live }),
+    });
     if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
     if (planned.kind === 'none') {
       send({ done: true, kind: 'none', message: planned.note || '这张图/这段话里没有看到可以学习的题目。换一张清晰的，或者直接打字告诉我。' });
@@ -337,7 +371,10 @@ post('/api/kaiqiao/lesson', async (req, res) => {
     }
     if (planned.kind === 'homework') {
       send({ stage: 'check', detail: '正在一道一道检查…' });
-      const homework = await checkHomework({ input: text, imageDataUrl, questions: planned.questions, signal: ctl.signal });
+      const homework = await checkHomework({
+        input: text, imageDataUrl, questions: planned.questions, signal: ctl.signal,
+        deadline: Math.min(deadline, Date.now() + homeworkDeadlineMs()),
+      });
       if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
       const session = createSession({
         kind: 'homework', title: homework.title || '作业检查', subject: homework.subject || '', input: text,
@@ -399,11 +436,14 @@ post('/api/kaiqiao/demo', async (req, res) => {
   }
   const send = ndjson(res);
   const ctl = abortOnClose(res);
+  const deadline = Date.now() + demoDeadlineMs();
+  deadlineGuard(res, send, deadline - Date.now() + 4000);
   try {
     send({ stage: 'read', detail: imageDataUrl ? '正在看清照片里的题目…' : '正在读懂你的问题…' });
     const out = await generateDemo({
-      input: text, imageDataUrl, request: reqText, previousHtml: previous, signal: ctl.signal,
+      input: text, imageDataUrl, request: reqText, previousHtml: previous, signal: ctl.signal, deadline,
       onStage: (stage, detail) => send({ stage, detail }),
+      onLive: (live) => send({ live }),
     });
     if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
     if (out.kind !== 'demo') {
@@ -460,7 +500,9 @@ async function runTutor({ session, message, varValues, stream, send, signal }) {
       if (stream) send({ type: 'stage', stage: 'rebuild', detail: '想换一种讲法，正在重新搭一个互动…' });
       const alt = await generateLesson({
         input: session.input || session.spec?.meta?.question || session.title, hint: '学生想换一种讲法：请保持同样的知识点与评估目标，换一种不同的可视化方式。',
-        alt: true, previousDesign: session.spec, signal, onStage: (stage, detail) => { if (stream) send({ type: 'stage', stage, detail }); },
+        alt: true, previousDesign: session.spec, signal, deadline: Date.now() + lessonDeadlineMs(),
+        onStage: (stage, detail) => { if (stream) send({ type: 'stage', stage, detail }); },
+        onLive: (live) => { if (stream) send({ type: 'live', live }); },
       });
       if (signal?.aborted || isSessionDeleted(session.id)) throw cancelledError();
       if (alt.spec && ['verified', 'verified_repaired', 'checks_only', 'unverified'].includes(alt.verification?.status)) {

@@ -9,15 +9,20 @@ import vm from 'node:vm';
 import { chatJson, MODELS, isAbortError } from '../llm.mjs';
 import { demoMessages } from '../prompts.mjs';
 import { validateDemo } from '../demo-vendor/index.mjs';
+import { makeLive } from '../live.mjs';
 
 export const MAX_DEMO_HTML = 320000;
 const MAX_TITLE = 80;
 const MAX_SUBJECT = 80;
 const MAX_SUMMARY = 200;
 const MAX_QUESTION = 4000;
-const DEMO_MAX_TOKENS = 48000;
-const DEMO_TIMEOUT_MS = 300000;
-const DEMO_DEADLINE_MS = 9 * 60 * 1000;
+// DSH caps one reply at the model's output window (≤ 32768 tokens), so asking for more
+// only makes chat() burn a retry that cannot succeed.
+const DEMO_MAX_TOKENS = 32000;
+const DEMO_TIMEOUT_MS = 120000;
+const DEMO_IDLE_MS = 45000;
+// Whole-demo wall clock, shared by the first reply, the repair reply and any JSON retry.
+export const DEMO_DEADLINE_MS = 240000;
 
 function debugLog(message) {
   try {
@@ -87,25 +92,27 @@ function errorCodeOf(e) {
   return 'generation_failed';
 }
 
-export async function generateDemo({ input, imageDataUrl, request = '', previousHtml = '', signal, onStage = () => {} }) {
+export async function generateDemo({ input, imageDataUrl, request = '', previousHtml = '', signal, onStage = () => {}, onLive = () => {}, deadline }) {
   const t0 = Date.now();
-  const deadline = t0 + DEMO_DEADLINE_MS;
+  const limit = Number.isFinite(deadline) ? deadline : t0 + DEMO_DEADLINE_MS;
   const model = imageDataUrl ? MODELS.vision : MODELS.architect;
+  const live = makeLive({ kind: 'demo', model, onLive });
   let messages = demoMessages({ input, imageDataUrl, request, previousHtml });
   let lastErrors = [];
   debugLog(`start model=${model} input=${String(input || '').length} image=${Boolean(imageDataUrl)} previous=${String(previousHtml || '').length} request=${String(request || '').length}`);
 
   for (let attempt = 0; attempt < 2; attempt += 1) {
     if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
-    const remaining = deadline - Date.now();
+    const remaining = limit - Date.now();
     if (remaining < 30000) { lastErrors = ['generation deadline reached']; break; }
     onStage(attempt === 0 ? 'build' : 'repair', attempt === 0 ? '正在编写互动演示…' : '正在修复互动演示…');
     let out;
     try {
       out = await chatJson({
         model, messages, temperature: 0.35, maxTokens: DEMO_MAX_TOKENS,
-        timeoutMs: Math.min(DEMO_TIMEOUT_MS, remaining), retries: 1, signal,
-        extra: { reasoning_effort: attempt === 0 ? 'none' : 'low' },
+        timeoutMs: Math.min(DEMO_TIMEOUT_MS, remaining), idleTimeoutMs: DEMO_IDLE_MS, deadline: limit,
+        retries: 1, signal, extra: { reasoning_effort: attempt === 0 ? 'none' : 'low' },
+        onDelta: (_piece, full) => live.update(full),
       });
     } catch (e) {
       if (isAbortError(e)) throw e;
@@ -151,5 +158,6 @@ export async function generateDemo({ input, imageDataUrl, request = '', previous
     ];
   }
   debugLog(`failed elapsed=${Date.now() - t0}ms errors=${lastErrors.slice(0, 3).join(' | ')}`);
-  return { kind: 'error', errorCode: 'generation_failed', detail: lastErrors.slice(0, 3), timings: { total: Date.now() - t0 } };
+  const deadlineHit = lastErrors.includes('generation deadline reached');
+  return { kind: 'error', errorCode: deadlineHit ? 'llm_timeout' : 'generation_failed', detail: lastErrors.slice(0, 3), timings: { total: Date.now() - t0 } };
 }

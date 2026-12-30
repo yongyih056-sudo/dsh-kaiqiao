@@ -26,7 +26,8 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 - **主页**：一个抬起的出题卡（26px 圆角、输入 17px、hover/focus 反馈）、「接着上次」继续行与只保留标题的「最近的问题」。
 - **课程页**：左侧互动图 + 讲解与答案卡，右侧问老师；窄容器下问老师变为底部抽屉，题目操作条固定在面板底部。
 - **自动演示**：点「演示」始终可用（即使系统开启「减少动态」）。演示会依次平滑扫过每个可调变量（最大值停留 → 最小值停留 → 回到起始值），带进度条、当前滑块高亮与脉冲光环；暂停/继续、重置、手动拖动、导师改值或切换课程都会正确接管。演示动效由用户主动触发且可暂停，因此保留；其他界面仍遵循减少动态。
-- **AI 互动演示**：首页选「互动演示」，从题目生成自包含 HTML 演示（主图、滑块、分步提示），在沙箱 iframe 中播放；支持全屏、下载离线 HTML、重新生成和「改一改」。提示词、校验器与滑块主题来自 WeduBoard（AGPL-3.0，见许可）；生成预算 48k token、总时限 9 分钟，生成后只做结构/脚本/离线安全校验，教学内容仍需核对。
+- **AI 互动演示**：首页选「互动演示」，从题目生成自包含 HTML 演示（主图、滑块、分步提示），在沙箱 iframe 中播放；支持全屏、下载离线 HTML、重新生成和「改一改」。提示词、校验器与滑块主题来自 WeduBoard（AGPL-3.0，见许可）；生成预算 32k token、总时限 4 分钟、空闲 45 秒即判超时，生成后只做结构/脚本/离线安全校验，教学内容仍需核对。
+- **生成实时进度**（来自 WeduBoard 创作面板的做法）：备课/做演示时，面板实时显示模型正在写的内容、已接收字数、平均速度与第几次请求；阶段条随模型步骤推进。超过时限或长时间无输出会明确报错并可重试，不会出现「时间在走但永远转不完」。
 - **手机拍照**：桌面端「图片 → 用手机拍」生成一次性二维码；手机和电脑连同一 Wi-Fi，扫码后直接调用后置摄像头拍照或从相册选图，照片自动传回并填入输入框。手机端菜单直接显示「拍照 / 从相册选」。首次使用若手机打不开链接，请确认 Windows 防火墙允许 Node/DSH 访问专用网络。
 - **精简文字**：最近的问题卡片去掉封面图，只保留标题；首页说明小字、导师空闲副标题、舞台小标签/提示等已移除；问老师头像改为渐变「窍」+ 星芒。
 - **小测**：面板内独立覆盖层，选项键盘方向键切换、焦点陷阱、Esc 关闭并把焦点还给触发按钮。
@@ -41,10 +42,10 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 - 调用默认模型时尊重 planner/tutor 的 `reasoning_effort`（`none` 映射为 DSH 的 `off`），避免高推理档位耗尽输出预算；模型不支持该档位时回退到最低可用档位，遇到 `max-tokens` 截断会自动提高预算重试。
 - 默认模型动态跟随：`MODELS`、`/api/kaiqiao/health` 的 `models` 与 `llmLocal` 均按当前 selection 计算；`llmLocal` 不再依据旧 `app/.env` 的 `LLM_BASE_URL` 误报。
 - 启动去重只处理带 `instant === true` 或明确 `templateId` 的现成课记录；仅标题相同的用户自建课程不会被复用、合并或删除。
-- 取消与超时：DSH 流式/非流式调用都有插件侧 `timeoutMs` 与 `AbortSignal` 控制；`/lesson`、`/ask` 与工具在创建/保存前检查取消；DELETE 会中止并等待在途请求（有上限），并用删除墓碑阻止已删会话被迟到的保存复活（`store.saveSession` 同样拒绝已删 id）；非流式 `/ask` 也传入取消信号。
+- 取消与超时：DSH 流式/非流式调用都有插件侧 `timeoutMs` 与 `AbortSignal` 控制；另有**空闲超时**（默认 45 秒没有任何分片就中止，推理模型的思考分片也算活动）和**总时限**（整节备课 150 秒、互动演示 240 秒、作业检查 120 秒，校验重试、JSON 修复与预算提升都算在内）；超时返回 `llm_timeout` 并在面板给出可重试的提示，`/lesson`、`/demo` 另有响应层兜底定时器保证流一定结束。时限可用 `KAIQIAO_LESSON_DEADLINE_MS` / `KAIQIAO_DEMO_DEADLINE_MS` / `KAIQIAO_HOMEWORK_DEADLINE_MS` 调整，planner 空闲超时可用 `KAIQIAO_PLAN_IDLE_MS` 调整；`/lesson`、`/ask` 与工具在创建/保存前检查取消；DELETE 会中止并等待在途请求（有上限），并用删除墓碑阻止已删会话被迟到的保存复活（`store.saveSession` 同样拒绝已删 id）；非流式 `/ask` 也传入取消信号。
 - 工具 `kaiqiao_lesson` 支持 DSH 运行取消信号（`signal`），并校验输入长度、图片 data URL 格式与大小；调用卡片 `presentCall` 的 `rawInput` 不会带出 `imageDataUrl`；只做单题，不做整门课程规划。
 - 视觉课程生成：提示词要求 controls 绑定舞台数据；planner 对所有交互工具做舞台数值响应探针（默认值 vs 每个控制极值），舞台不动就重试；旧版 `place_value` / `vertical` 的常量配置在渲染时绑定到 controls。
-- AI 互动演示：`/api/kaiqiao/demo` 生成自包含 HTML；服务端只做静态校验（禁外部资源、网络、导航、存储，脚本只做语法解析，不执行模型代码），客户端用 `sandbox="allow-scripts"` + 严格 CSP 的 iframe 播放。提示词/校验器来自 WeduBoard（AGPL-3.0）；完整 HTML 文档会先归一化为片段，模型输出预算 48k token，总时限 9 分钟。
+- AI 互动演示：`/api/kaiqiao/demo` 生成自包含 HTML；服务端只做静态校验（禁外部资源、网络、导航、存储，脚本只做语法解析，不执行模型代码），客户端用 `sandbox="allow-scripts"` + 严格 CSP 的 iframe 播放。提示词/校验器来自 WeduBoard（AGPL-3.0）；完整 HTML 文档会先归一化为片段，模型输出预算 32k token（与 DSH 输出上限一致），总时限 4 分钟，空闲 45 秒判超时。
 - API 校验：请求体大小、JSON 格式、题目/追问长度、图片格式与大小、会话 ID 白名单；`hint` ≤ 500 字；`varValues` 只允许当前课程 `contract.vars` 的 id 且值为有限数字；小测 `answers` 只允许题目 id、单值 ≤ 2000 字且总量 ≤ 32KB；`learnerId` 为 ≤ 64 字短字符串。超限/非法返回 400。旧的 `alt` / `previousSpec` 字段未实现，已从 API 忽略。删除/读取不存在的会话返回 404。
 - 自检接口：`POST /api/kaiqiao/selftest`，默认关闭；设置环境变量 `KAIQIAO_SELFTEST=1` 后可用，全局 10 秒最多一次。旧的无 signal `GET` 形式已移除。
 - 会话存储对 ID 做白名单校验，避免路径穿越；写文件使用临时文件 + rename。
@@ -57,16 +58,16 @@ DSH 插件：在左侧边栏固定「开窍」入口，点击后在主区域用*
 在 DSH 插件页「添加插件」填：
 
 ```text
-github:yongyih056-sudo/dsh-kaiqiao#v1.3.1
+github:yongyih056-sudo/dsh-kaiqiao#v1.4.0
 ```
 
 或命令行：
 
 ```powershell
-dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.3.1
+dsh plugin --profile desktop add github:yongyih056-sudo/dsh-kaiqiao#v1.4.0
 ```
 
-当前版本 `1.3.1`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
+当前版本 `1.4.0`，要求 DSH `^0.4.0-rc.1`（`package.json` 的 `engines.dsh`）；若插件页提示版本不兼容，请先升级 DSH。
 
 装完重启 DSH（或刷新页面）。左侧边栏会出现「开窍」；如果没有，点侧边栏的 **更多** 菜单把「开窍」固定回来。
 
@@ -95,6 +96,7 @@ npm test
 - `tests/verification.mjs`：planner 结构/表达式校验与答案启发式检查。
 - `tests/planner-retry.mjs`：校验异常转重试、答案命中时 `checks_failed`。
 - `tests/lifecycle.mjs`：动态默认模型、启动去重安全、输入边界、selftest、超时/取消、DELETE 与在途请求竞态，以及临时 fixture 的 `npm pack` 内容检查（确认 `.env`/`data`/legacy 文件不会被打包）。
+- `tests/generation-guard.mjs`：卡死类回归——流停住时按空闲超时快速失败、预算提升不越过总时限、`/lesson` 与 `/demo` 在时限内必定以 `error` 事件结束、实时进度（字数/预览/速度/请求次数）确实到达客户端。
 
 `npm pack --dry-run` 可用于发布前人工核对：`files` 只列出运行时路径，另有 `.npmignore` 兜底排除 `.env`、`data` 与旧版 standalone 文件。
 

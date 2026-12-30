@@ -26,6 +26,10 @@ function isImageFile(file) {
   if (file?.type) return file.type.startsWith('image/');
   return /\.(png|jpe?g|webp|gif|heic|heif|avif|bmp)$/i.test(file?.name || '');
 }
+// Client watchdogs sit a little past the server's own deadline (lesson 150s, demo 240s):
+// the server always ends the request first, this only covers a dropped connection.
+const LESSON_WATCHDOG_MS = 170 * 1000;
+const DEMO_WATCHDOG_MS = 270 * 1000;
 const draftKey = (id) => `kq_draft_v3_${id}`;
 function loadDraft(id) { try { return JSON.parse(localStorage.getItem(draftKey(id)) || 'null'); } catch { return null; } }
 function saveDraft(id, answers, reasonings) { try { localStorage.setItem(draftKey(id), JSON.stringify({ answers, reasonings })); } catch { /* quota */ } }
@@ -226,10 +230,14 @@ export default function App() {
       // Persistent in-view notice (Home / Lesson / Homework) keeps hint + retry visible.
       setNotice(n);
     };
+    // The server ends every request at its own deadline; this watchdog is the backstop for a
+    // dropped connection or a proxy that never delivers the terminal event.
+    let timedOut = false;
+    const watchdog = window.setTimeout(() => { timedOut = true; ctl.abort(); }, LESSON_WATCHDOG_MS);
     try {
       const final = await startLesson({ input: txt, imageDataUrl: imageDataUrl || undefined, visualize, signal: ctl.signal }, (evt) => {
         if (req !== startReqRef.current) return;
-        setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail } : g));
+        setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail, live: evt.live || g.live } : g));
       });
       if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;
@@ -249,11 +257,17 @@ export default function App() {
       if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;
       restoreAttempt(attempt);
+      if (timedOut) {
+        fail({ tone: 'error', title: '生成超时了', message: '模型没有在时限内返回完整结果。你的问题还在，再试一次；也可以把题目写得更具体一点。', retry: 'start' });
+        return;
+      }
       if (e?.name === 'AbortError') {
         fail({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。', retry: 'start' });
         return;
       }
       fail({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: 'start' });
+    } finally {
+      window.clearTimeout(watchdog);
     }
   }, [visualize, imageBusy, restoreAttempt, applySession, upsertSession, refreshSessions, flash]);
 
@@ -271,14 +285,14 @@ export default function App() {
     setGenerating({ kind: 'demo', input: txt, image: imageDataUrl || null, stage: 'read', detail: '正在准备…', startedAt: Date.now(), request: request || '' });
     const fail = (n) => { setNotice(n); };
     let timedOut = false;
-    const watchdog = window.setTimeout(() => { timedOut = true; ctl.abort(); }, 9.5 * 60 * 1000);
+    const watchdog = window.setTimeout(() => { timedOut = true; ctl.abort(); }, DEMO_WATCHDOG_MS);
     try {
       const final = await requestDemo({
         input: txt, imageDataUrl: imageDataUrl || undefined, request: request || undefined,
         previousHtml: previousHtml || undefined, signal: ctl.signal,
       }, (evt) => {
         if (req !== startReqRef.current) return;
-        setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail } : g));
+        setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail, live: evt.live || g.live } : g));
       });
       if (req !== startReqRef.current) return;
       setGenerating(null); abortRef.current = null;

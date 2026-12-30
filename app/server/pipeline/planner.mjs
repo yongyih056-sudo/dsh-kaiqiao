@@ -6,6 +6,19 @@
 import * as math from 'mathjs';
 import { chatJson, MODELS, isAbortError } from '../llm.mjs';
 import { plannerMessages } from '../prompts.mjs';
+import { makeLive } from '../live.mjs';
+
+// Wall-clock budget for one lesson plan. Every model call (including validation retries,
+// JSON repairs and the budget bumps inside chat()) shares it, so a slow or stuck model
+// ends in a clear timeout instead of a clock that ticks for half an hour.
+export const PLAN_DEADLINE_MS = 150000;
+const PLAN_CALL_TIMEOUT_MS = 90000;
+const PLAN_IDLE_MS = 40000;
+const PLAN_MIN_CALL_MS = 12000;
+function planIdleMs() {
+  const n = Number(process.env.KAIQIAO_PLAN_IDLE_MS);
+  return Number.isFinite(n) && n >= 50 ? n : PLAN_IDLE_MS;
+}
 const DOMAINS = ['math', 'physics', 'chemistry', 'biology', 'chinese', 'english', 'history', 'geography', 'cs', 'other'];
 
 export const TOOLS = new Set(['number_line', 'coordinate_plane', 'bar_model', 'cycle_flow', 'comparison', 'geometry', 'fraction', 'timeline', 'circuit', 'lever', 'chart', 'particles', 'forces', 'place_value', 'vertical']);
@@ -519,9 +532,13 @@ export function answerNearMiss(spec) {
 /**
  * Single-call planner. Returns { kind:'none'|'homework'|'lesson'|'error', ... }.
  */
-export async function planLesson({ input, imageDataUrl, visualize = true, hint, signal, onStage = () => {} }) {
+export async function planLesson({ input, imageDataUrl, visualize = true, hint, signal, onStage = () => {}, onLive = () => {}, deadline }) {
   const t0 = Date.now();
+  const limit = Number.isFinite(deadline) ? deadline : t0 + PLAN_DEADLINE_MS;
+  const remaining = () => limit - Date.now();
+  const timedOut = () => ({ kind: 'error', errorCode: 'llm_timeout', timings: { plan: Date.now() - t0, total: Date.now() - t0 } });
   const model = imageDataUrl ? MODELS.vision : MODELS.architect;
+  const live = makeLive({ kind: 'lesson', model, onLive });
   // Latency: the first attempt runs with reasoning off (fast). Only if the JSON fails validation
   // do we retry — and then, for hard inputs, allow a little reasoning so the second try can succeed.
   const complexTask = Boolean(imageDataUrl) || String(input || '').length > 70 || /(最大|最小|证明|动点|几何|二次函数|抛物线|方程|综合|求[^，。]{0,8}值|cos|sin|tan|导数|积分)/.test(String(input || ''));
@@ -533,10 +550,21 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
     let lastErrors = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' });
+      const left = remaining();
+      if (left < PLAN_MIN_CALL_MS) return timedOut();
       let out;
       try {
         const effort = attempt === 0 ? 'none' : (complexTask ? 'low' : 'none');
-        out = await chatJson({ model, messages, temperature: 0.35, maxTokens: vis ? 6000 : 3500, timeoutMs: 180000, retries: 2, signal, extra: { reasoning_effort: effort } });
+        // Keep one slice of the budget for the correction turn so a slow first answer can
+        // still be fixed; the last allowed attempt may use whatever is left.
+        const slice = attempt === 0 && left > PLAN_CALL_TIMEOUT_MS + 20000 ? PLAN_CALL_TIMEOUT_MS : left;
+        if (attempt > 0) onStage('plan', '正在按校验意见修正…');
+        out = await chatJson({
+          model, messages, temperature: 0.35, maxTokens: vis ? 6000 : 3500,
+          timeoutMs: Math.min(slice, PLAN_CALL_TIMEOUT_MS), idleTimeoutMs: planIdleMs(), deadline: limit,
+          retries: 2, signal, extra: { reasoning_effort: effort },
+          onDelta: (_piece, full) => live.update(full),
+        });
       } catch (e) {
         if (isAbortError(e)) throw e;
         const status = Number(e?.status || 0);
@@ -593,18 +621,19 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
   const first = await tryPlan(visualize);
   if (!first.retry) return first;
   // Fallback: a plain text lesson is far easier to get right than a visual spec — try once before giving up.
-  if (visualize) {
+  if (visualize && remaining() >= PLAN_MIN_CALL_MS) {
     onStage('understand', '换一种更稳的讲法…');
     const second = await tryPlan(false);
     if (!second.retry) return { ...second, fallback: { from: 'visual', errors: first.errors.slice(0, 8) } };
     return { kind: 'error', errorCode: 'generation_failed', detail: second.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
   }
+  if (visualize && remaining() < PLAN_MIN_CALL_MS) return timedOut();
   return { kind: 'error', errorCode: 'generation_failed', detail: first.errors.slice(0, 3), timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
 }
 
 /** Compatibility wrapper for tutor "换个讲法" rebuilds. */
-export async function generateLesson({ input, imageDataUrl, hint, alt, signal, onStage = () => {} }) {
-  const res = await planLesson({ input, imageDataUrl, visualize: true, hint: [hint, alt ? '换一种不同的可视化方式与讲法。' : ''].filter(Boolean).join('\n'), signal, onStage });
+export async function generateLesson({ input, imageDataUrl, hint, alt, signal, onStage = () => {}, onLive = () => {}, deadline }) {
+  const res = await planLesson({ input, imageDataUrl, visualize: true, hint: [hint, alt ? '换一种不同的可视化方式与讲法。' : ''].filter(Boolean).join('\n'), signal, onStage, onLive, deadline });
   if (res.kind === 'lesson') return { spec: res.spec, verification: res.verification };
   return { spec: null, errorCode: res.errorCode || 'generation_failed', verification: { status: 'invalid', checks: [], allChecksPass: false, repairRounds: 0, timings: res.timings || {}, log: [] } };
 }

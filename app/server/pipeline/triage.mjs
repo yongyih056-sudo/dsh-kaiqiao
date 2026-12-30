@@ -33,7 +33,7 @@ export async function triageInput({ input, imageDataUrl, signal }) {
   const out = await chatJson({
     model: MODELS.vision,
     messages: triageMessages({ input: text, imageDataUrl }),
-    temperature: 0.1, maxTokens: 1500, timeoutMs: 45000, retries: 2, signal,
+    temperature: 0.1, maxTokens: 1500, timeoutMs: 45000, retries: 2, signal, extra: { reasoning_effort: 'none' },
   });
   const j = out.json || {};
   if (!['lesson', 'homework', 'none'].includes(j.kind)) {
@@ -47,11 +47,16 @@ export async function triageInput({ input, imageDataUrl, signal }) {
   };
 }
 
-export async function checkHomework({ input, imageDataUrl, questions, signal }) {
+// Whole-homework wall clock: one slow question must not keep the panel spinning forever.
+export const HOMEWORK_DEADLINE_MS = 120000;
+
+export async function checkHomework({ input, imageDataUrl, questions, signal, deadline }) {
+  const limit = Number.isFinite(deadline) ? deadline : Date.now() + HOMEWORK_DEADLINE_MS;
   const out = await chatJson({
     model: MODELS.architect,
     messages: homeworkMessages({ input, imageDataUrl, questions }),
-    temperature: 0.2, maxTokens: 6000, timeoutMs: 180000, retries: 2, signal,
+    temperature: 0.2, maxTokens: 6000, timeoutMs: 90000, idleTimeoutMs: 40000, deadline: limit,
+    retries: 2, signal, extra: { reasoning_effort: 'none' },
   });
   const j = out.json || {};
   const items = (Array.isArray(j.items) ? j.items : []).map((it, i) => ({

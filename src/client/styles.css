@@ -450,6 +450,14 @@ body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-plum { --tone: #c39ae8; 
 .gen-q-text { font-size: var(--font-base); line-height: 1.65; color: var(--ink-2); overflow-wrap: anywhere; }
 .gen-progress { height: 6px; margin-bottom: var(--s5); border-radius: 999px; background: var(--line); overflow: hidden; }
 .gen-progress span { display: block; height: 100%; border-radius: 999px; background: var(--primary); transition: width .6s ease; }
+/* live model output (pattern from WeduBoard's creation panel): what the model is writing now */
+.gen-live { margin-bottom: var(--s5); border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface-2); overflow: hidden; }
+.gen-live-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); padding: 9px var(--s4); border-bottom: 1px solid var(--line-2); font-size: var(--font-xs); color: var(--muted); }
+.gen-live-model { font-weight: 700; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gen-live-stats { flex: none; font-variant-numeric: tabular-nums; }
+.gen-live-body { margin: 0; padding: var(--s3) var(--s4); max-height: 168px; overflow-y: auto; overscroll-behavior: contain; font-family: var(--mono); font-size: var(--font-xs); line-height: 1.75; color: var(--ink-2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.gen-live.has-output .gen-live-body { color: var(--ink); }
+.gen-live-foot { padding: 7px var(--s4) 9px; border-top: 1px solid var(--line-2); color: var(--muted); font-size: var(--font-xs); line-height: 1.6; }
 .gen-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s3); }
 .gen-step { display: flex; flex-direction: column; gap: var(--s3); min-height: 138px; padding: var(--s4) var(--s3); background: var(--surface-2); border: 1px solid var(--line-2); border-radius: 16px; transition: background .2s, border-color .2s; }
 .gen-step-dot { width: 34px; height: 34px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
