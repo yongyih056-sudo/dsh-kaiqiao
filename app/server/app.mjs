@@ -9,6 +9,7 @@ import { createSession, getSession, saveSession, listSessions, deleteSession, cl
 import { publicError, publicErrorForCode, logError, isAbort } from './errors.mjs';
 import { listLibrary, matchLibrary, normalizeQuestion } from './library.mjs';
 import { createRelay, getRelay, closeRelay } from './relay.mjs';
+import { generateDemo, checkDemoHtml, MAX_DEMO_HTML } from './pipeline/demo.mjs';
 
 const routes = [];
 function get(path, handler) { routes.push({ method: 'GET', path, handler }); }
@@ -360,6 +361,74 @@ post('/api/kaiqiao/lesson', async (req, res) => {
   } catch (e) {
     if (isAbort(e) || ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
     logError('lesson', e);
+    send({ error: publicError(e) });
+    try { res.end(); } catch { /* closed */ }
+  }
+});
+
+// ---------- problem -> interactive HTML demo (sandboxed on the client) ----------
+post('/api/kaiqiao/demo', async (req, res) => {
+  const { input, imageDataUrl, request, previousHtml, learnerId } = req.body || {};
+  const text = String(input || '').trim();
+  if (!text && !imageDataUrl) {
+    return res.status(400).json({ error: '请先写下一个问题，或上传一张题目照片。', code: 'empty_input' });
+  }
+  if (text.length > MAX_INPUT) {
+    return res.status(400).json({ error: `题目太长了，请精简到 ${MAX_INPUT} 字以内。`, code: 'input_too_long' });
+  }
+  if (badImage(imageDataUrl)) {
+    return res.status(400).json({ error: '图片格式不支持或太大了，请换一张 JPG/PNG/WebP 照片。', code: 'bad_image' });
+  }
+  const reqText = String(request || '').trim();
+  if (reqText.length > 2000) {
+    return res.status(400).json({ error: '修改要求太长了，请精简到 2000 字以内。', code: 'request_too_long' });
+  }
+  let previous = '';
+  if (previousHtml !== undefined && previousHtml !== null && previousHtml !== '') {
+    if (typeof previousHtml !== 'string' || previousHtml.length > MAX_DEMO_HTML) {
+      return res.status(400).json({ error: '上一版演示内容无效或太大了。', code: 'bad_previous' });
+    }
+    if (checkDemoHtml(previousHtml).length) {
+      return res.status(400).json({ error: '上一版演示没有通过安全检查，请重新生成。', code: 'bad_previous' });
+    }
+    previous = previousHtml;
+  }
+  const parsedLearner = parseLearnerId(learnerId);
+  if (!parsedLearner.ok) {
+    return res.status(400).json({ error: `学习者标识必须是 ${MAX_LEARNER_ID} 字以内的短字符串。`, code: 'bad_learner_id' });
+  }
+  const send = ndjson(res);
+  const ctl = abortOnClose(res);
+  try {
+    send({ stage: 'read', detail: imageDataUrl ? '正在看清照片里的题目…' : '正在读懂你的问题…' });
+    const out = await generateDemo({
+      input: text, imageDataUrl, request: reqText, previousHtml: previous, signal: ctl.signal,
+      onStage: (stage, detail) => send({ stage, detail }),
+    });
+    if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
+    if (out.kind !== 'demo') {
+      const err = publicErrorForCode(out.errorCode || 'generation_failed');
+      const message = out.errorCode === 'generation_failed' ? '这次没能生成互动演示。你的问题还在，再试一次吧。' : err.message;
+      send({ error: { ...err, message } });
+      return res.end();
+    }
+    const d = out.demo;
+    const session = createSession({
+      kind: 'demo', title: d.title || '互动演示', input: text || d.question || d.title,
+      hasImage: Boolean(imageDataUrl), learnerId: parsedLearner.value,
+      spec: {
+        meta: { title: d.title, subject: d.subject, summary: d.summary, domain: 'other', question: d.question || text },
+        experience: { kind: 'demo', html: d.html, title: d.title },
+        contract: { vars: [] }, solution: { answer: '', steps: [] },
+        tutor: { opening: '', followups: [] }, assessment: [],
+      },
+      verification: out.verification, messages: [],
+    });
+    send({ done: true, kind: 'demo', sessionId: session.id, session });
+    return res.end();
+  } catch (e) {
+    if (isAbort(e) || ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
+    logError('demo', e);
     send({ error: publicError(e) });
     try { res.end(); } catch { /* closed */ }
   }

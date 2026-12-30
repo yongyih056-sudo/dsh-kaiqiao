@@ -5,11 +5,12 @@ import HomeworkView from './components/HomeworkView.jsx';
 import GenerationView from './components/GenerationView.jsx';
 import QuizOverlay from './components/QuizOverlay.jsx';
 import RelayModal from './components/RelayModal.jsx';
+import DemoView from './components/DemoView.jsx';
 import ErrorBoundary from './components/ErrorBoundary.jsx';
 import { BrandMark } from './components/Icons.jsx';
 import {
   askStream, deleteSession, fileToDataUrl, getSession,
-  grade, listSessions, resetQuiz, startLesson,
+  grade, listSessions, resetQuiz, startLesson, startDemo as requestDemo,
 } from './api.js';
 import { checkImageQuality } from './lib/image-quality.js';
 
@@ -54,6 +55,12 @@ export default function App() {
   const camRef = useRef(null);
   const [visualize, setVisualizeState] = useState(() => { try { return localStorage.getItem('kq_visualize') !== '0'; } catch { return true; } });
   const setVisualize = (v) => { setVisualizeState(v); try { localStorage.setItem('kq_visualize', v ? '1' : '0'); } catch { /* ignore */ } };
+  const [genMode, setGenModeState] = useState(() => { try { return localStorage.getItem('kq_mode') === 'demo' ? 'demo' : 'lesson'; } catch { return 'lesson'; } });
+  const setGenMode = (m) => {
+    const next = m === 'demo' ? 'demo' : 'lesson';
+    setGenModeState(next);
+    try { localStorage.setItem('kq_mode', next); } catch { /* ignore */ }
+  };
 
   const [generating, setGenerating] = useState(null);
   const abortRef = useRef(null);
@@ -127,7 +134,7 @@ export default function App() {
     const graded = Boolean(s?.assessment?.graded);
     let ans = s?.assessment?.answers || {};
     let rea = s?.assessment?.reasonings || {};
-    if (s && s.kind !== 'homework' && s.spec && !graded) {
+    if (s && s.kind === 'lesson' && s.spec && !graded) {
       const d = loadDraft(s.id);
       if (d) { ans = { ...ans, ...(d.answers || {}) }; rea = { ...rea, ...(d.reasonings || {}) }; }
     }
@@ -187,7 +194,7 @@ export default function App() {
 
   useEffect(() => {
     const s = session;
-    if (!s || !s.spec || s.kind === 'homework') return;
+    if (!s || !s.spec || s.kind !== 'lesson') return;
     if (s.assessment?.graded) { clearDraft(s.id); return; }
     saveDraft(s.id, answers, reasonings);
   }, [session, answers, reasonings]);
@@ -208,7 +215,7 @@ export default function App() {
     // “正在打开…” (the home composer is also disabled while loading; this covers stale handlers).
     openReqRef.current += 1;
     setLoadingSession(false);
-    const attempt = { input: txt, imageDataUrl: imageDataUrl || null };
+    const attempt = { input: txt, imageDataUrl: imageDataUrl || null, kind: 'lesson' };
     lastAttemptRef.current = attempt;
     const req = ++startReqRef.current;
     const ctl = new AbortController();
@@ -249,6 +256,61 @@ export default function App() {
       fail({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: 'start' });
     }
   }, [visualize, imageBusy, restoreAttempt, applySession, upsertSession, refreshSessions, flash]);
+
+  const startDemo = useCallback(async ({ input, imageDataUrl, request = '', previousHtml = null }) => {
+    const txt = String(input || '').trim();
+    if (abortRef.current || imageBusy || (!txt && !imageDataUrl)) return;
+    openReqRef.current += 1;
+    setLoadingSession(false);
+    const attempt = { input: txt, imageDataUrl: imageDataUrl || null, kind: 'demo', request: request || '', previousHtml: previousHtml || null };
+    lastAttemptRef.current = attempt;
+    const req = ++startReqRef.current;
+    const ctl = new AbortController();
+    abortRef.current = ctl;
+    setNotice(null);
+    setGenerating({ kind: 'demo', input: txt, image: imageDataUrl || null, stage: 'read', detail: '正在准备…', startedAt: Date.now(), request: request || '' });
+    const fail = (n) => { setNotice(n); };
+    try {
+      const final = await requestDemo({
+        input: txt, imageDataUrl: imageDataUrl || undefined, request: request || undefined,
+        previousHtml: previousHtml || undefined, signal: ctl.signal,
+      }, (evt) => {
+        if (req !== startReqRef.current) return;
+        setGenerating((g) => (g ? { ...g, stage: evt.stage || g.stage, detail: evt.detail || g.detail } : g));
+      });
+      if (req !== startReqRef.current) return;
+      setGenerating(null); abortRef.current = null;
+      if (final.session) {
+        applySession(final.session);
+        upsertSession(final.session);
+        setText(''); setImage(null); setImageBusy(false);
+        refreshSessions();
+        flash('互动演示已生成');
+      }
+    } catch (e) {
+      if (req !== startReqRef.current) return;
+      setGenerating(null); abortRef.current = null;
+      restoreAttempt(attempt);
+      if (e?.name === 'AbortError') {
+        fail({ tone: 'info', title: '已取消', message: '刚才写的问题和图片都还留着，想好了随时再开始。', retry: 'start' });
+        return;
+      }
+      fail({ tone: 'error', title: '这次没有成功', message: e?.message || '再试一次吧。', hint: e?.hint || '', retry: 'start' });
+    }
+  }, [imageBusy, restoreAttempt, applySession, upsertSession, refreshSessions, flash]);
+
+  const reviseDemo = useCallback((request) => {
+    const cur = sessionRef.current;
+    const html = cur?.spec?.experience?.html;
+    if (!cur || !html || !String(request || '').trim()) return;
+    startDemo({ input: cur.spec?.meta?.question || cur.input || cur.title, request: String(request).trim(), previousHtml: html });
+  }, [startDemo]);
+
+  const regenerateDemo = useCallback(() => {
+    const cur = sessionRef.current;
+    if (!cur) return;
+    startDemo({ input: cur.spec?.meta?.question || cur.input || cur.title });
+  }, [startDemo]);
 
   const cancelGeneration = () => {
     const ctl = abortRef.current;
@@ -369,15 +431,17 @@ export default function App() {
     if (n.retry === 'start') {
       const attempt = lastAttemptRef.current;
       const cur = { input: textRef.current, imageDataUrl: imageRef.current };
+      const run = attempt?.kind === 'demo' ? startDemo : start;
       // Inside a lesson/homework view the composer is hidden, so retry the failed attempt itself.
-      if (sessionRef.current) { if (attempt) start(attempt); return; }
-      if (String(cur.input || '').trim() || cur.imageDataUrl) start(cur);
-      else if (attempt) start(attempt);
+      if (sessionRef.current) { if (attempt) run(attempt); return; }
+      if (String(cur.input || '').trim() || cur.imageDataUrl) run({ ...cur, kind: attempt?.kind === 'demo' ? 'demo' : 'lesson', request: attempt?.request, previousHtml: attempt?.previousHtml });
+      else if (attempt) run(attempt);
     }
-  }, [openSession, start]);
+  }, [openSession, start, startDemo]);
 
   const spec = session?.spec;
-  const isLesson = Boolean(spec) && session?.kind !== 'homework';
+  const isDemo = Boolean(spec) && session?.kind === 'demo';
+  const isLesson = Boolean(spec) && !isDemo && session?.kind !== 'homework';
   const graded = Boolean(session?.assessment?.graded);
   const hasQuiz = Boolean(spec && (spec.assessment || []).some((q) => q.type === 'mcq' && Array.isArray(q.options) && q.options.length >= 2));
 
@@ -539,7 +603,7 @@ export default function App() {
     }
   };
 
-  const mode = generating ? 'gen' : session?.kind === 'homework' ? 'homework' : isLesson ? 'lesson' : 'home';
+  const mode = generating ? 'gen' : session?.kind === 'homework' ? 'homework' : isDemo ? 'demo' : isLesson ? 'lesson' : 'home';
   const noticeBusy = loadingSession || imageBusy;
   const viewKey = `${mode}:${session?.id || 'home'}:${quizOpen ? 'quiz' : 'main'}`;
   const dismissNotice = () => setNotice(null);
@@ -569,6 +633,11 @@ export default function App() {
                 hw={session.homework} onLesson={(q) => start({ input: q })} onHome={goHome}
                 notice={notice} onDismissNotice={dismissNotice} onRetryNotice={retryNotice} noticeBusy={noticeBusy}
               />
+            ) : isDemo ? (
+              <DemoView
+                session={session} spec={spec} onHome={goHome} onRevise={reviseDemo} onRegenerate={regenerateDemo}
+                notice={notice} onDismissNotice={dismissNotice} onRetryNotice={retryNotice} noticeBusy={noticeBusy}
+              />
             ) : isLesson ? (
               <LessonView
                 session={session} spec={spec} graded={graded} hasQuiz={hasQuiz}
@@ -585,12 +654,13 @@ export default function App() {
                 imageBusy={imageBusy}
                 focusOnMount={homeFocusEpoch > 0}
                 onRemoveImage={() => { pickReqRef.current += 1; setImage(null); setImageBusy(false); setNotice((n) => (n?.retryPhoto ? null : n)); }}
-                onSubmit={() => start({ input: text, imageDataUrl: image })}
+                onSubmit={() => (genMode === 'demo' ? startDemo({ input: text, imageDataUrl: image }) : start({ input: text, imageDataUrl: image }))}
                 onPickFileClick={() => fileRef.current?.click()}
                 onPasteFile={(f) => onPickFile(f)}
                 onCamera={() => camRef.current?.click()}
                 onPhoneUpload={openRelay}
                 visualize={visualize} onVisualize={setVisualize}
+                mode={genMode} onMode={setGenMode}
                 isMobile={IS_MOBILE}
                 notice={notice} onDismissNotice={dismissNotice}
                 onRetryNotice={retryNotice}

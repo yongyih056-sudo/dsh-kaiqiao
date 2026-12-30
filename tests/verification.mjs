@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import * as math from 'mathjs';
 import { validateAndBuild, answerNearMiss } from '../app/server/pipeline/planner.mjs';
+import { bindPlaceValueDigits, bindVerticalInputs } from '../src/client/components/visual/shared.js';
 
 const results = [];
 function check(name, fn) {
@@ -49,8 +50,8 @@ const plane = {
     config: {
       xRange: [-4, 2], yRange: [-2, 8],
       curves: [{ expr: '-x^2-2*x+3', domain: [-4, 1], label: 'y=-x²-2x+3' }],
-      points: [{ x: '0', y: '3', label: 'B' }],
-      segments: [{ from: ['0', '3'], to: ['-3', '0'], label: 'AB' }],
+      points: [{ x: 'u', y: '-u^2-2*u+3', label: 'B' }],
+      segments: [{ from: ['u', '-u^2-2*u+3'], to: ['-3', '0'], label: 'AB' }],
       polygons: [],
     },
     controls: [{ id: 'u', label: 'u', min: 0, max: 1, step: 0.1, value: 0.5 }],
@@ -58,6 +59,36 @@ const plane = {
     notes: ['拖动 u，观察线段。'],
   },
   solution: { answer: 'u = 0.5', steps: [{ title: '第 1 步', body: '代入。' }] },
+};
+
+const placeValue = {
+  meta: { title: '23456 的数位表', subject: '小学数学 · 数位与位值', summary: '拖动每一位的数字', domain: 'math' },
+  diagnosis: { bigIdea: '同一个数字在不同数位表示不同大小', whyHard: '容易把数位和数字本身混在一起' },
+  visual: {
+    tool: 'place_value',
+    title: '23456 的数位表',
+    caption: '拖动每个数位上的数字，看它表示多少',
+    config: {
+      places: ['万位', '千位', '百位', '十位', '个位'],
+      digits: ['d1', 'd2', 'd3', 'd4', '6'],
+    },
+    controls: [
+      { id: 'd1', label: '万位上的数字', min: 0, max: 9, step: 1, value: 2 },
+      { id: 'd2', label: '千位上的数字', min: 0, max: 9, step: 1, value: 3 },
+      { id: 'd3', label: '百位上的数字', min: 0, max: 9, step: 1, value: 4 },
+      { id: 'd4', label: '十位上的数字', min: 0, max: 9, step: 1, value: 5 },
+    ],
+    readouts: [
+      { label: '万位表示', expr: 'd1*10000', accent: true },
+      { label: '千位表示', expr: 'd2*1000' },
+      { label: '百位表示', expr: 'd3*100' },
+      { label: '十位表示', expr: 'd4*10' },
+      { label: '个位表示', expr: '6' },
+    ],
+    notes: ['拖动每一位，观察数位表。'],
+  },
+  solution: { answer: '23456', steps: [{ title: '第 1 步', body: '2 个万、3 个千、4 个百、5 个十、6 个一。' }] },
+  assessment: [],
 };
 
 check('valid number_line lesson passes structure + expression probes', () => {
@@ -70,6 +101,75 @@ check('valid coordinate_plane lesson passes structure + expression probes', () =
   const res = validateAndBuild(plane, true);
   assert.equal(res.ok, true, JSON.stringify(res.errors));
   assert.equal(res.spec.experience.visual.tool, 'coordinate_plane');
+});
+
+check('valid place_value lesson with digits bound to controls passes', () => {
+  const res = validateAndBuild(placeValue, true);
+  assert.equal(res.ok, true, JSON.stringify(res.errors));
+  assert.deepEqual(res.spec.experience.visual.config.digits, ['d1', 'd2', 'd3', 'd4', '6']);
+});
+
+check('coordinate_plane with a static stage is rejected even when its readout moves', () => {
+  const bad = structuredClone(plane);
+  bad.visual.config.points = [{ x: '0', y: '3', label: 'B' }];
+  bad.visual.config.segments = [{ from: ['0', '3'], to: ['-3', '0'], label: 'AB' }];
+  const res = validateAndBuild(bad, true);
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /stage data does not change/.test(e)), JSON.stringify(res.errors));
+});
+
+check('other tools with frozen stage data are rejected generically', () => {
+  const vertical = structuredClone(numberLine);
+  vertical.visual = {
+    tool: 'vertical', title: '竖式', caption: '', config: { op: '+', a: '35', b: '27' },
+    controls: [{ id: 'x', label: 'x', min: 0, max: 9, step: 1, value: 1 }],
+    readouts: [{ label: 'x', expr: 'x', accent: true }], notes: [],
+  };
+  let res = validateAndBuild(vertical, true);
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /stage data does not change/.test(e)), JSON.stringify(res.errors));
+
+  const chart = structuredClone(numberLine);
+  chart.visual = {
+    tool: 'chart', title: '统计图', caption: '', config: { type: 'bar', labels: ['甲', '乙'], values: ['2', '3'] },
+    controls: [{ id: 'x', label: 'x', min: 0, max: 9, step: 1, value: 1 }],
+    readouts: [{ label: 'x', expr: 'x', accent: true }], notes: [],
+  };
+  res = validateAndBuild(chart, true);
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => /stage data does not change/.test(e)), JSON.stringify(res.errors));
+});
+
+check('place_value with only constant digits is rejected so the stage cannot stay frozen', () => {
+  const bad = structuredClone(placeValue);
+  bad.visual.config.digits = ['2', '3', '4', '5', '6'];
+  const res = validateAndBuild(bad, true);
+  assert.equal(res.ok, false);
+  assert.ok(res.errors.some((e) => e.includes('visual.config.digits')), JSON.stringify(res.errors));
+});
+
+check('legacy place_value constants bind to matching controls for rendering', () => {
+  const cfg = { places: ['万位', '千位', '百位', '十位', '个位'], digits: ['2', '3', '4', '5', '6'] };
+  const bound = bindPlaceValueDigits(cfg, placeValue.visual.controls);
+  assert.deepEqual(bound.digits, ['d1', 'd2', 'd3', 'd4', '6']);
+
+  const partial = { ...cfg, digits: ['d1', '3', '4', '5', '6'] };
+  assert.deepEqual(bindPlaceValueDigits(partial, placeValue.visual.controls).digits, ['d1', 'd2', 'd3', 'd4', '6']);
+
+  const already = { ...cfg, digits: ['d1', 'd2', 'd3', 'd4', '6'] };
+  assert.deepEqual(bindPlaceValueDigits(already, placeValue.visual.controls).digits, ['d1', 'd2', 'd3', 'd4', '6']);
+
+  const generic = { places: ['甲', '乙', '丙', '丁', '戊'], digits: ['1', '2', '3', '4', '5'] };
+  const genericControls = [{ id: 'a', label: 'x' }, { id: 'b', label: 'y' }, { id: 'c', label: 'z' }, { id: 'd', label: 'w' }];
+  assert.deepEqual(bindPlaceValueDigits(generic, genericControls).digits, ['a', 'b', 'c', 'd', '5']);
+});
+
+check('legacy vertical constants bind to matching controls for rendering', () => {
+  const cfg = { op: '+', a: '35', b: '27' };
+  const controls = [{ id: 'a', label: '第一个数' }, { id: 'b', label: '第二个数' }];
+  assert.deepEqual(bindVerticalInputs(cfg, controls), { op: '+', a: 'a', b: 'b' });
+  assert.deepEqual(bindVerticalInputs(cfg, [{ id: 'x', label: 'x' }, { id: 'y', label: 'y' }]), { op: '+', a: 'x', b: 'y' });
+  assert.equal(bindVerticalInputs(cfg, []), cfg);
 });
 
 check('syntactically invalid curve expression is rejected', () => {

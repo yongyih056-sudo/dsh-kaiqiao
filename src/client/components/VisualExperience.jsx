@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { evalExpr } from '../lib/expr.js';
 import { IconPlay, IconPause, IconReset, IconGrid, IconSliders, IconBulb, IconTable } from './Icons.jsx';
-import { colorOf, num, clamp, fmt } from './visual/shared.js';
+import { colorOf, num, clamp, fmt, bindPlaceValueDigits, bindVerticalInputs } from './visual/shared.js';
 import { describeVisual } from './visual/describe.js';
 import { TOOL_COMPONENTS, GUIDE_TOOLS, TOOL_META } from './visual/tools.jsx';
 
@@ -292,7 +292,11 @@ export default function VisualExperience({ visual, apiRef, onVars }) {
 
   const Tool = TOOL_COMPONENTS[visual.tool] || TOOL_COMPONENTS.text_steps;
   const meta = TOOL_META[visual.tool] || { label: '互动图', hint: '动手试一试' };
-  const config = visual.config || {};
+  const config = visual.tool === 'place_value'
+    ? bindPlaceValueDigits(visual.config || {}, controls)
+    : visual.tool === 'vertical'
+      ? bindVerticalInputs(visual.config || {}, controls)
+      : (visual.config || {});
   const scope = { ...vals };
   if (visual.derived && typeof visual.derived === 'object') {
     for (const [k, expr] of Object.entries(visual.derived)) {

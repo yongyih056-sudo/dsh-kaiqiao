@@ -29,6 +29,8 @@ export const IconSliders = (p) => <S {...p}><path d="M5 7h14M5 12h14M5 17h14" />
 export const IconTable = (p) => <S {...p}><rect x="3.5" y="5" width="17" height="14" rx="2.5" /><path d="M3.5 10h17M3.5 14.5h17M9.5 5v14" /></S>;
 export const IconAlert = (p) => <S {...p}><path d="M12 4l9 16H3z" /><path d="M12 10v4.5M12 17.4v.2" /></S>;
 export const IconLock = (p) => <S {...p}><rect x="5" y="10.5" width="14" height="10" rx="2.5" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></S>;
+export const IconExpand = (p) => <S {...p}><path d="M8 3H3v5M16 3h5v5M21 16v5h-5M3 16v5h5" /></S>;
+export const IconDownload = (p) => <S {...p}><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></S>;
 
 
 /** Pure-colour brand mark: four overlapping colour fields, no letter, no metaphor. */

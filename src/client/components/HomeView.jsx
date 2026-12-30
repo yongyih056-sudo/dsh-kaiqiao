@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { IconCamera, IconImage, IconArrowRight, IconTrash, IconClock, IconSpark } from './Icons.jsx';
+import { IconCamera, IconImage, IconArrowRight, IconTrash, IconClock } from './Icons.jsx';
 import NoticeBar from './NoticeBar.jsx';
 
 const TONES = ['blue', 'coral', 'amber', 'teal', 'plum'];
@@ -91,11 +91,8 @@ function Shelf({ title, items, onOpen, onDelete, empty, error, onRetry }) {
           const id = item.id;
           const confirming = confirmId === id;
           return (
-            <article key={id} className="shelf-card is-session">
+            <article key={id} className={`shelf-card is-session tone-${toneOf(item.title)}`}>
               <button id={openId(id)} type="button" className="shelf-open" onClick={() => onOpen(item)}>
-                <span className={`shelf-cover tone-${toneOf(item.title)}`} aria-hidden="true">
-                  <span className="shelf-cover-glyph"><IconSpark size={22} /></span>
-                </span>
                 <span className="shelf-copy">
                   <span className="shelf-name">{item.title}</span>
                 </span>
@@ -138,7 +135,7 @@ function Resume({ item, onOpen }) {
 
 export default function HomeView({
   text, onText, image, imageBusy, focusOnMount, onRemoveImage, onSubmit,
-  onPickFileClick, onPasteFile, onCamera, onPhoneUpload, visualize, onVisualize, isMobile, notice, onDismissNotice, onRetryPhoto,
+  onPickFileClick, onPasteFile, onCamera, onPhoneUpload, visualize, onVisualize, mode, onMode, isMobile, notice, onDismissNotice, onRetryPhoto,
   onRetryNotice,
   loading, sessions, sessionsLoaded, sessionsError, onRetrySessions,
   onOpenCourse, onDeleteCourse,
@@ -222,17 +219,33 @@ export default function HomeView({
                 >
                   <IconImage size={17} />图片
                 </button>
-                <button
-                  type="button"
-                  className={`viz-toggle ${visualize ? 'on' : ''}`}
-                  role="switch"
-                  aria-checked={visualize}
-                  onClick={() => onVisualize(!visualize)}
-                  title="打开时用互动图形讲解；关闭后只给清晰的文字和公式"
-                >
-                  <span className="viz-toggle-knob" aria-hidden="true" />
-                  <span>形象化</span>
-                </button>
+                <div className="mode-switch" role="group" aria-label="生成方式">
+                  <button
+                    type="button"
+                    className={mode === 'demo' ? '' : 'on'}
+                    aria-pressed={mode !== 'demo'}
+                    onClick={() => onMode?.('lesson')}
+                  >互动课</button>
+                  <button
+                    type="button"
+                    className={mode === 'demo' ? 'on' : ''}
+                    aria-pressed={mode === 'demo'}
+                    onClick={() => onMode?.('demo')}
+                  >互动演示</button>
+                </div>
+                {mode !== 'demo' && (
+                  <button
+                    type="button"
+                    className={`viz-toggle ${visualize ? 'on' : ''}`}
+                    role="switch"
+                    aria-checked={visualize}
+                    onClick={() => onVisualize(!visualize)}
+                    title="打开时用互动图形讲解；关闭后只给清晰的文字和公式"
+                  >
+                    <span className="viz-toggle-knob" aria-hidden="true" />
+                    <span>形象化</span>
+                  </button>
+                )}
                 {attachOpen && (
                   <div id="kq-attach-sheet" className="attach-sheet" role="menu" aria-label="添加图片">
                     {isMobile ? (
@@ -250,7 +263,7 @@ export default function HomeView({
                 )}
               </div>
               <button type="button" className="btn accent composer-go" onClick={onSubmit} disabled={!canStart} aria-busy={imageBusy || undefined}>
-                {loading ? '正在打开…' : imageBusy ? '正在处理照片…' : '开始'}<IconArrowRight size={19} />
+                {loading ? '正在打开…' : imageBusy ? '正在处理照片…' : mode === 'demo' ? '生成演示' : '开始'}<IconArrowRight size={19} />
               </button>
             </div>
           </div>

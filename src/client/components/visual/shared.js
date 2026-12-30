@@ -93,3 +93,64 @@ export function angleMark(cx, cy, ax, ay, bx, by, r) {
     deg,
   };
 }
+
+const NUM_CONST_RE = /^\s*[+-]?(?:\d+\.?\d*|\.\d+)\s*$/;
+
+/**
+ * Older place_value lessons can carry constant digits (e.g. ["2","3","4","5","6"])
+ * while their controls/readouts are live. Bind those constants to the matching
+ * controls for rendering so the stage moves with the sliders without rewriting
+ * the stored lesson. New lessons are validated to bind digits at generation time.
+ */
+export function bindPlaceValueDigits(config, controls) {
+  if (!config || !Array.isArray(config.digits) || !Array.isArray(controls) || !controls.length) return config;
+  const places = Array.isArray(config.places) ? config.places.map(String) : [];
+  const digits = config.digits.map((d) => (typeof d === 'number' ? String(d) : String(d ?? '')));
+  const isConst = (d) => NUM_CONST_RE.test(d);
+  const used = new Set();
+  let changed = false;
+  let anyDynamic = false;
+  const next = digits.map((d, i) => {
+    if (!isConst(d)) { anyDynamic = true; return d; }
+    const place = places[i] || '';
+    const match = controls.find((c) => c && c.id && !used.has(c.id) && place && String(c.label || '').includes(place));
+    if (match) { used.add(match.id); changed = true; return match.id; }
+    return d;
+  });
+  if (!changed && !anyDynamic) {
+    // No labels matched: a place_value with only numeric digits and controls is a digit lesson.
+    const mapped = digits.map((d, i) => {
+      if (!isConst(d)) return d;
+      const c = controls[i];
+      if (!c || !c.id || used.has(c.id)) return d;
+      used.add(c.id);
+      changed = true;
+      return c.id;
+    });
+    if (changed) return { ...config, digits: mapped };
+  }
+  return changed ? { ...config, digits: next } : config;
+}
+
+/**
+ * Older vertical lessons can also freeze the stage: config.a/b are constants
+ * (e.g. "35"/"27") while the a/b controls and readouts are live. Bind constant
+ * operands to the matching control (by id first, then in order) for rendering.
+ */
+export function bindVerticalInputs(config, controls) {
+  if (!config || !Array.isArray(controls) || !controls.length) return config;
+  const isConst = (v) => typeof v === 'number' || NUM_CONST_RE.test(String(v ?? ''));
+  const next = { ...config };
+  const used = new Set();
+  let changed = false;
+  for (const key of ['a', 'b']) {
+    if (!isConst(next[key])) continue;
+    const byId = controls.find((c) => c && c.id === key && !used.has(c.id));
+    const c = byId || controls.find((x) => x && x.id && !used.has(x.id));
+    if (!c) continue;
+    next[key] = c.id;
+    used.add(c.id);
+    changed = true;
+  }
+  return changed ? next : config;
+}

@@ -316,26 +316,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, summary:focus
 .shelf-card:focus-within { box-shadow: 0 0 0 2px var(--focus), var(--shadow-2); border-color: transparent; }
 .shelf-open { flex: 1; display: flex; flex-direction: column; align-items: stretch; width: 100%; padding: 0; border: 0; border-radius: 18px; background: transparent; color: var(--ink); text-align: left; cursor: pointer; }
 .shelf-open:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
-.shelf-cover { position: relative; display: grid; place-items: center; width: 100%; height: 84px; overflow: hidden; background: linear-gradient(135deg, var(--cover-0), var(--cover-1)); color: var(--cover-ink); }
-.shelf-cover::before { content: ""; position: absolute; inset: 0; background-image: radial-gradient(currentColor 1px, transparent 1.2px); background-size: 14px 14px; opacity: .13; }
-.shelf-cover::after { content: ""; position: absolute; right: -28px; top: -36px; width: 120px; height: 120px; border-radius: 50%; background: color-mix(in srgb, #fff 18%, transparent); }
-.shelf-cover-glyph {
-  position: relative; z-index: 1; display: grid; place-items: center; width: 44px; height: 44px;
-  border-radius: 14px; background: color-mix(in srgb, var(--surface) 62%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent), 0 4px 10px -6px rgba(15, 23, 42, .3);
-  font-size: 22px; font-weight: 700; line-height: 1;
-}
-.shelf-cover.tone-blue { --cover-0: #e6eefe; --cover-1: #cadcff; --cover-ink: #1f3f9a; }
-.shelf-cover.tone-coral { --cover-0: #ffece4; --cover-1: #ffd2c1; --cover-ink: #93341d; }
-.shelf-cover.tone-amber { --cover-0: #fff4dc; --cover-1: #ffe1a6; --cover-ink: #8a5206; }
-.shelf-cover.tone-teal { --cover-0: #e5f7e8; --cover-1: #c4ebcc; --cover-ink: #175c31; }
-.shelf-cover.tone-plum { --cover-0: #f6ebfb; --cover-1: #e8d0f5; --cover-ink: #6b2d8f; }
-body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-blue { --cover-0: #1d2b4b; --cover-1: #16213a; --cover-ink: #c3d6ff; }
-body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-coral { --cover-0: #45261d; --cover-1: #331c16; --cover-ink: #ffd5c7; }
-body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-amber { --cover-0: #40311a; --cover-1: #2f2413; --cover-ink: #ffe6b8; }
-body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-teal { --cover-0: #1b3a25; --cover-1: #142b1c; --cover-ink: #c6f0d1; }
-body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-plum { --cover-0: #3a1d45; --cover-1: #2a1533; --cover-ink: #f0d0ff; }
-.shelf-copy { display: flex; flex-direction: column; width: 100%; padding: 14px 16px 16px; }
+.shelf-card.tone-blue { --tone: #6b8df0; }
+.shelf-card.tone-coral { --tone: #f06a3c; }
+.shelf-card.tone-amber { --tone: #e0a63a; }
+.shelf-card.tone-teal { --tone: #2aa39d; }
+.shelf-card.tone-plum { --tone: #9b6bd6; }
+body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-blue { --tone: #8fa8ff; }
+body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-coral { --tone: #ff8a65; }
+body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-amber { --tone: #f0bd62; }
+body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-teal { --tone: #5cc9c3; }
+body[data-ds-dark-theme] .kaiqiao-root .shelf-card.tone-plum { --tone: #c39ae8; }
+.shelf-card.is-session::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--tone, var(--primary)); opacity: .85; }
+.shelf-copy { display: flex; flex-direction: column; width: 100%; padding: 16px 48px 18px 20px; }
 .shelf-name { font-size: calc(var(--font-base) + 1px); font-weight: 600; line-height: 1.55; overflow-wrap: anywhere; color: var(--ink); }
 .shelf-delete {
   position: absolute; top: 7px; right: 7px; width: 34px; height: 34px; display: grid; place-items: center;
@@ -441,7 +433,6 @@ body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-plum { --cover-0: #3a1d
   .composer { border-radius: 20px; }
   .composer-foot { flex-direction: column; align-items: stretch; }
   .composer-go { width: 100%; }
-  .shelf-cover { height: 72px; }
 }
 
 /* ---------- generation (three-step prep, cancel anytime) ---------- */
@@ -476,6 +467,26 @@ body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-plum { --cover-0: #3a1d
 .gen-tip { color: var(--muted); font-size: var(--font-sm); }
 
 /* ---------- lesson: a workbook page with one next-step tab ---------- */
+/* interactive HTML demo (sandboxed iframe) */
+.demo-badge { display: inline-flex; align-items: center; gap: 5px; height: 30px; padding: 0 10px; border-radius: var(--r-full); background: var(--primary-soft); color: var(--primary); font-size: var(--font-xs); font-weight: 700; }
+.demo-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.demo-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.demo-frame-wrap { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-2); }
+.demo-frame { display: block; width: 100%; height: clamp(480px, 68vh, 760px); border: 0; background: #fff; }
+.demo-frame-wrap.is-expanded { position: fixed; inset: 0; z-index: 210; display: flex; flex-direction: column; padding: 12px; border: 0; border-radius: 0; background: var(--bg); box-shadow: none; }
+.demo-frame-wrap.is-expanded .demo-frame { flex: 1 1 0; height: auto; min-height: 0; border-radius: 12px; }
+.demo-exit { position: absolute; top: 20px; right: 20px; z-index: 2; display: inline-flex; align-items: center; gap: 5px; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-full); background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink); font-size: var(--font-sm); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-2); }
+.demo-runtime { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: 12px; background: var(--bad-soft); color: var(--bad-ink); font-size: var(--font-sm); line-height: 1.6; }
+.demo-revise { display: flex; flex-direction: column; gap: 6px; padding: 12px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--surface); }
+.demo-revise label { color: var(--ink-2); font-size: var(--font-sm); font-weight: 600; }
+.demo-revise-row { display: flex; align-items: center; gap: 8px; }
+.demo-revise input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: var(--font-sm); }
+.demo-revise input:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--focus); }
+@container kaiqiao-root (max-width: 520px) {
+  .demo-frame { height: clamp(440px, 66vh, 620px); }
+  .demo-revise-row { flex-direction: column; align-items: stretch; }
+}
+
 .lesson-page { position: relative; height: 100%; display: flex; overflow: hidden; }
 .lesson-main { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: var(--s4) var(--page-x) var(--s4); container-type: inline-size; }
 .lesson-main > .course-head, .lesson-main > .lesson-body { width: 100%; max-width: 900px; margin-left: auto; margin-right: auto; }
@@ -1063,6 +1074,11 @@ body[data-ds-dark-theme] .kaiqiao-root .shelf-cover.tone-plum { --cover-0: #3a1d
 .viz-toggle.on { color: var(--primary); border-color: var(--info-line); background: var(--primary-soft); }
 .viz-toggle.on .viz-toggle-knob { background: var(--primary); }
 .viz-toggle.on .viz-toggle-knob::after { transform: translateX(14px); }
+.mode-switch { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border: 1px solid var(--line-2); border-radius: var(--r-full); background: var(--surface-2); }
+.mode-switch button { height: calc(var(--h-sm) - 4px); padding: 0 12px; border: 0; border-radius: var(--r-full); background: transparent; color: var(--muted); font-size: var(--font-xs); font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .15s, color .15s, box-shadow .15s; }
+.mode-switch button:hover { color: var(--ink); }
+.mode-switch button.on { background: var(--surface); color: var(--primary); box-shadow: 0 1px 2px rgba(15, 23, 42, .08), inset 0 0 0 1px var(--line-2); }
+.mode-switch button:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--focus); }
 @container kaiqiao-root (max-width: 640px) { .attach-btn, .viz-toggle, .vbadge { height: var(--h-md); } }
 
 /* ---------- worked solution + answer ---------- */

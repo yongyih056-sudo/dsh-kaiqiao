@@ -132,6 +132,72 @@ function probeToolExpressions(v, scope, push) {
   }
 }
 
+/**
+ * Numeric values the stage actually draws. Comparing these at the default and
+ * opposite control extreme catches a lesson whose sliders/readouts move while
+ * the picture stays frozen (e.g. constant digits, constant chart values).
+ */
+function stageSampleValues(v, scope) {
+  const cfg = v?.config || {};
+  const nums = [];
+  const ev = (expr, vars = scope) => {
+    if (expr === undefined || expr === null) return;
+    try {
+      const x = math.evaluate(String(expr), vars);
+      if (typeof x === 'number' && Number.isFinite(x)) nums.push(x);
+    } catch { /* expression errors are reported by probeToolExpressions */ }
+  };
+  const each = (arr, fn) => (Array.isArray(arr) ? arr : []).forEach(fn);
+  switch (v?.tool) {
+    case 'number_line':
+      ev(cfg.min); ev(cfg.max);
+      each(cfg.points, (p) => ev(p?.expr));
+      each(cfg.arcs, (a) => { ev(a?.from); ev(a?.to); });
+      each(cfg.segments, (s) => { ev(s?.from); ev(s?.to); });
+      if (cfg.highlight && typeof cfg.highlight === 'object') { ev(cfg.highlight.from); ev(cfg.highlight.to); }
+      break;
+    case 'coordinate_plane': {
+      each(cfg.xRange, (x) => ev(x));
+      each(cfg.yRange, (y) => ev(y));
+      const raw = Array.isArray(cfg.xRange) && cfg.xRange.length === 2 ? cfg.xRange.map(Number) : [-5, 5];
+      const dom = raw.every(Number.isFinite) && raw[0] < raw[1] ? raw : [-5, 5];
+      each(cfg.curves, (c) => {
+        const d = Array.isArray(c?.domain) && c.domain.length === 2 ? c.domain.map(Number) : dom;
+        const lo = d.every(Number.isFinite) && d[0] < d[1] ? d[0] : dom[0];
+        const hi = d.every(Number.isFinite) && d[0] < d[1] ? d[1] : dom[1];
+        for (let k = 0; k <= 4; k += 1) ev(c?.expr, { ...scope, x: lo + ((hi - lo) * k) / 4 });
+      });
+      each(cfg.points, (p) => { ev(p?.x); ev(p?.y); });
+      each(cfg.segments, (s) => { ev(s?.from?.[0]); ev(s?.from?.[1]); ev(s?.to?.[0]); ev(s?.to?.[1]); });
+      each(cfg.polygons, (p) => each(p?.points, (pt) => { ev(pt?.[0]); ev(pt?.[1]); }));
+      break;
+    }
+    case 'bar_model': each(cfg.bars, (b) => { ev(b?.expr ?? b?.value); ev(b?.max); }); break;
+    case 'geometry':
+      each(cfg.points, (p) => { ev(p?.x); ev(p?.y); });
+      each(cfg.circles, (c) => ev(c?.r));
+      break;
+    case 'fraction': each(cfg.rows, (r) => { ev(r?.num); ev(r?.den); }); break;
+    case 'circuit': ev(cfg.battery); each(cfg.resistors, (r) => ev(r?.value)); break;
+    case 'lever':
+      ev(cfg.fulcrum);
+      ['left', 'right'].forEach((side) => each(cfg[side], (w) => { ev(w?.weight); ev(w?.distance); }));
+      break;
+    case 'chart': each(cfg.values, (x) => ev(x)); break;
+    case 'particles':
+      each(cfg.rows, (r) => each(r?.molecules, (m) => {
+        ev(m?.coefficient);
+        each(m?.atoms, (a) => ev(a?.count));
+      }));
+      break;
+    case 'forces': each(cfg.forces, (f) => { ev(f?.value); ev(f?.angle); }); break;
+    case 'place_value': each(cfg.digits, (d) => ev(d)); break;
+    case 'vertical': ev(cfg.a); ev(cfg.b); break;
+    default: break;
+  }
+  return nums;
+}
+
 export function validateAndBuild(lesson, visualize) {
   const errors = [];
   const push = (p, m) => errors.push(`${p}: ${m}`);
@@ -255,6 +321,16 @@ export function validateAndBuild(lesson, visualize) {
     }
   }
   const allowedAll = new Set([...Object.keys(scope), ...EXPR_FUNCS]);
+  const controlIds = new Set(controls.map((c) => c.id));
+  const dynamicNames = new Set(controlIds);
+  for (let pass = 0; pass < 4; pass += 1) {
+    let added = false;
+    for (const [k, expr] of Object.entries(derived)) {
+      if (dynamicNames.has(k)) continue;
+      if (exprIdents(expr).some((id) => dynamicNames.has(id))) { dynamicNames.add(k); added = true; }
+    }
+    if (!added) break;
+  }
   const cfg = v?.config || {};
   if (visualize && v?.tool === 'number_line') {
     (cfg.points || []).forEach((p, i) => checkExpr(p?.expr, allowedAll, `visual.config.points[${i}]`, errors, push));
@@ -307,7 +383,14 @@ export function validateAndBuild(lesson, visualize) {
   } else if (visualize && v?.tool === 'forces') {
     (cfg.forces || []).forEach((f, i) => checkExpr(f?.value, allowedAll, `visual.config.forces[${i}].value`, errors, push));
   } else if (visualize && v?.tool === 'place_value') {
-    (cfg.digits || []).forEach((d, i) => checkExpr(d, allowedAll, `visual.config.digits[${i}]`, errors, push));
+    let bound = 0;
+    (cfg.digits || []).forEach((d, i) => {
+      checkExpr(d, allowedAll, `visual.config.digits[${i}]`, errors, push);
+      if (typeof d === 'string' && exprIdents(d).some((id) => dynamicNames.has(id))) bound += 1;
+    });
+    if (controls.length > 0 && (cfg.digits || []).length > 0 && bound === 0) {
+      push('visual.config.digits', 'digits are all constants; bind each digit to its control, e.g. ["d1","d2","d3","d4","6"]');
+    }
   } else if (visualize && v?.tool === 'vertical') {
     checkExpr(cfg.a, allowedAll, 'visual.config.a', errors, push);
     checkExpr(cfg.b, allowedAll, 'visual.config.b', errors, push);
@@ -316,6 +399,19 @@ export function validateAndBuild(lesson, visualize) {
   // mathjs evaluation is powerful (range/createUnit/property access), and invalid input
   // must not reach it. A failed expression should become a retryable validation error.
   if (errors.length === 0) probeToolExpressions(v, scope, push);
+  // A visual can pass every expression/readout check and still leave the stage frozen when
+  // the model forgot to bind its key drawing data to the controls. Probe the actual stage
+  // numbers at the default and opposite control extremes for every interactive tool.
+  if (visualize && controls.length > 0 && errors.length === 0) {
+    const base = stageSampleValues(v, scope);
+    let moves = false;
+    for (const c of controls) {
+      const alt = { ...scope, [c.id]: c.value === c.min ? c.max : c.min };
+      const next = stageSampleValues(v, alt);
+      if (next.length !== base.length || next.some((x, i) => Math.abs(x - base[i]) > 1e-9)) { moves = true; break; }
+    }
+    if (!moves) push('visual.config', 'stage data does not change when any control moves — bind the visual’s key expressions to controls (not only readouts)');
+  }
   let readouts = [];
   if (visualize && Array.isArray(v?.readouts)) {
     readouts = v.readouts.filter((r) => r && typeof r === 'object' && isStr(r.label) && isStr(r.expr)).slice(0, 6);

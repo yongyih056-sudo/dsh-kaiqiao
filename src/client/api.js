@@ -186,6 +186,51 @@ export async function startLesson({ input, imageDataUrl, hint, alt, previousSpec
   return final;
 }
 
+/** Generate an interactive HTML demo from a problem. Streams NDJSON progress events. */
+export async function startDemo({ input, imageDataUrl, request, previousHtml, signal }, onEvent) {
+  let res;
+  try {
+    res = await fetch('/api/kaiqiao/demo', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ input, imageDataUrl, request, previousHtml }),
+      signal,
+    });
+  } catch (e) {
+    if (e?.name === 'AbortError') throw e;
+    throw new ApiError('连不上本机的开窍服务。请确认电脑上的服务还开着，再试一次。', {
+      code: 'network', hint: '你写的问题和图片还在，检查网络或服务后再试。',
+    });
+  }
+  if (!res.ok || !res.body) {
+    let data = null;
+    try { data = await res.json(); } catch { /* ignore */ }
+    if (res.ok) {
+      throw new ApiError('服务器没有返回生成结果，请再试一次。', { code: 'empty_response', hint: DEFAULT_HINT });
+    }
+    throw new ApiError(data?.error || httpMessage(res.status), {
+      code: data?.code || 'http', status: res.status, hint: hintOf(data),
+    });
+  }
+  let final = null;
+  let failure = null;
+  try {
+    await readNdjson(res, (evt) => {
+      if (evt.error) failure = evt.error;
+      else if (evt.done) final = evt;
+      else onEvent?.(evt);
+    }, { interruptedMessage: '生成中断了，没有收到结果。你的问题还在，再试一次吧。' });
+  } catch (e) {
+    if (e?.name === 'AbortError' || e instanceof ApiError) throw e;
+    throw new ApiError('生成中断了，没有收到结果。你的问题还在，再试一次吧。', {
+      code: 'interrupted', hint: '网络或服务中断了，请再试一次。',
+    });
+  }
+  if (failure) throw errFromEvent(failure, '生成失败，请再试一次。');
+  if (!final) throw new ApiError('生成中断了，没有收到结果。你的问题还在，再试一次吧。', { code: 'interrupted' });
+  return final;
+}
+
 /** Ask the tutor. Streams reply text through onDelta; resolves with the final payload. */
 export async function askStream(sessionId, message, varValues, { signal, onDelta, onStage } = {}) {
   let res;
