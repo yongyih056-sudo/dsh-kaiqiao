@@ -55,6 +55,23 @@ export function normalizeDemoHtml(raw) {
   return html.trim();
 }
 
+// The same constructs the WeduBoard validator rejects, kept here so a rejection can name the
+// exact fragment the model must remove (a bare "remove external resources" is hard to act on).
+const DEMO_FORBIDDEN = [
+  /<(?:base|meta|link|iframe|object|embed|form|a|frame)\b/i,
+  /\b(?:src|href|action)\s*=\s*["']?(?!data:)[^\s"']/i,
+  /\b(?:fetch|open|import|sendBeacon|WebSocket|XMLHttpRequest|location|eval)\s*[(.=]/i,
+];
+function forbiddenFragment(html) {
+  for (const re of DEMO_FORBIDDEN) {
+    const m = re.exec(html);
+    if (!m) continue;
+    const at = Math.max(0, m.index - 20);
+    return html.slice(at, m.index + m[0].length + 30).replace(/\s+/g, ' ');
+  }
+  return '';
+}
+
 /**
  * Static safety/quality checks. The server never executes the demo; scripts are only
  * parsed for syntax. Playback happens in a sandboxed, network-free iframe on the client.
@@ -64,7 +81,10 @@ export function checkDemoHtml(html) {
   if (typeof html !== 'string' || !html.trim()) { errors.push('html must be a non-empty string'); return errors; }
   if (html.length > MAX_DEMO_HTML) errors.push(`html is too long (max ${MAX_DEMO_HTML} characters)`);
   if (/<!doctype|<html\b|<head\b|<body\b|<\/html>|<\/body>/i.test(html)) errors.push('html must be a fragment (no doctype/html/head/body)');
-  try { validateDemo(html); } catch (e) { errors.push(String(e?.message || e)); }
+  try { validateDemo(html); } catch (e) {
+    const hit = forbiddenFragment(html);
+    errors.push(`${String(e?.message || e)}${hit ? `（命中片段: …${hit}…）` : ''}`);
+  }
   if (/\b(?:localStorage|sessionStorage|document\.cookie)\b/i.test(html)) errors.push('storage/cookie access is not allowed');
   if (/\bFunction\s*\(/.test(html)) errors.push('Function constructor is not allowed');
   if (/\bimport\s*\(/i.test(html)) errors.push('dynamic import is not allowed');
@@ -111,7 +131,7 @@ export async function generateDemo({ input, imageDataUrl, request = '', previous
       out = await chatJson({
         model, messages, temperature: 0.35, maxTokens: DEMO_MAX_TOKENS,
         timeoutMs: Math.min(DEMO_TIMEOUT_MS, remaining), idleTimeoutMs: DEMO_IDLE_MS, deadline: limit,
-        retries: 1, signal, extra: { reasoning_effort: attempt === 0 ? 'none' : 'low' },
+        retries: 1, signal, extra: { reasoning_effort: 'none' },
         onDelta: (_piece, full) => live.update(full),
       });
     } catch (e) {

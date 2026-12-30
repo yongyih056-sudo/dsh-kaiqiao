@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { BlockAssembler, createAssistantMessage, createSystemMessage } from '@deepseek-ai/dsh-llm';
+import { debugLog, errLine } from './debug.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -430,6 +431,7 @@ async function dshStream(opts, onDelta) {
   const idleMs = Number.isFinite(opts.idleTimeoutMs) && opts.idleTimeoutMs > 0 ? opts.idleTimeoutMs : DEFAULT_IDLE_TIMEOUT_MS;
   const { ctl, cleanup, state, touch } = makeController(timeoutMs, opts.signal, idleMs);
   let iterator = null;
+  const startedAt = Date.now();
   try {
     const reasoningEffort = await dshReasoningEffort(
       opts.extra?.reasoning_effort, provider, model, selection.reasoningEffort, ctl.signal,
@@ -440,6 +442,7 @@ async function dshStream(opts, onDelta) {
     if (ctl.signal.aborted) throw abortError();
 
     const assembler = new BlockAssembler();
+    debugLog('llm', `start provider=${provider} model=${model} effort=${reasoningEffort ?? '(default)'} msgs=${messages.length} maxTokens=${opts.maxTokens} timeout=${Math.round(timeoutMs)} idle=${idleMs}`);
     const stream = dshLlm.stream({
       provider,
       model,
@@ -452,11 +455,13 @@ async function dshStream(opts, onDelta) {
     iterator = stream[Symbol.asyncIterator]();
 
     let full = '';
+    const counts = {};
     for (;;) {
       const next = await nextWithAbort(iterator, ctl.signal);
       if (next.done) break;
       touch();
       const chunk = next.value;
+      counts[chunk.type] = (counts[chunk.type] || 0) + 1;
       assembler.push(chunk);
       if (chunk.type === 'text-delta') {
         full += chunk.text;
@@ -471,6 +476,7 @@ async function dshStream(opts, onDelta) {
     const finish = assembler.finish;
     if (finish.kind === 'error' || finish.kind === 'aborted') {
       const failure = finish.failure;
+      debugLog('llm', `finish=${finish.kind} failure=${failure?.code || ''} status=${failure?.status || 0} elapsed=${Date.now() - startedAt}ms chunks=${JSON.stringify(counts)}`);
       throw new LLMError(failure?.message || 'DSH LLM call failed', {
         status: failure?.status,
         body: failure?.message,
@@ -481,16 +487,18 @@ async function dshStream(opts, onDelta) {
     const blocks = assembler.blocks();
     const content = blocks.filter((b) => b.type === 'text').map((b) => b.text).join('');
     const reasoning = blocks.filter((b) => b.type === 'reasoning').map((b) => b.text).join('');
+    debugLog('llm', `done finish=${finish.kind} chars=${content.length} reasoningChars=${reasoning.length} elapsed=${Date.now() - startedAt}ms chunks=${JSON.stringify(counts)}`);
     if (!content && finish.kind === 'max-tokens') {
       throw new LLMError('LLM output truncated before any content (max_tokens too small?)', { model });
     }
     return { content, reasoning, usage: assembler.usage || {}, model, finishReason: finish.kind };
   } catch (e) {
-    if (opts.signal?.aborted) throw abortError();
-    if (state.idle) throw idleTimeoutError(model);
-    if (state.timedOut) throw new LLMError('LLM request timed out', { status: 504, model });
-    if (e instanceof LLMError) throw e;
-    if (isAbortError(e)) throw abortError();
+    if (opts.signal?.aborted) { debugLog('llm', `aborted by caller elapsed=${Date.now() - startedAt}ms`); throw abortError(); }
+    if (state.idle) { debugLog('llm', `idle-timeout after ${Date.now() - startedAt}ms`); throw idleTimeoutError(model); }
+    if (state.timedOut) { debugLog('llm', `timeout after ${Date.now() - startedAt}ms`); throw new LLMError('LLM request timed out', { status: 504, model }); }
+    if (e instanceof LLMError) { debugLog('llm', `error ${errLine(e)} elapsed=${Date.now() - startedAt}ms`); throw e; }
+    if (isAbortError(e)) { debugLog('llm', `abort-error elapsed=${Date.now() - startedAt}ms`); throw abortError(); }
+    debugLog('llm', `throw ${errLine(e)} elapsed=${Date.now() - startedAt}ms`);
     throw e;
   } finally {
     cleanup();
@@ -543,7 +551,10 @@ export async function chat(opts) {
         return out;
       } catch (e) {
         if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2 && budget < CAP && canRetry()) {
-          budget = Math.min(budget * 3, CAP);
+          // The reply was cut off before any answer text (e.g. a thinking model spent the
+          // whole budget on hidden reasoning): give the retry the full output window in one
+          // step instead of climbing 6k → 18k → 32k with a fresh request each time.
+          budget = CAP;
           continue;
         }
         throw e;
@@ -561,7 +572,7 @@ export async function chat(opts) {
     } catch (e) {
       // reasoning models can spend the whole budget on hidden reasoning: retry with a bigger budget
       if (e instanceof LLMError && /truncated before any content/.test(e.message) && bump < 2 && budget < CAP && canRetry()) {
-        budget = Math.min(budget * 3, CAP);
+        budget = CAP;
         continue;
       }
       throw e;
@@ -709,13 +720,67 @@ export async function chatStream({ model, messages, temperature = 0.4, maxTokens
   throw lastErr || new LLMError('LLM stream failed');
 }
 
-/** Extract a JSON object/array from a model reply that may be fenced or chatty. */
+/**
+ * Extract a JSON object/array from a model reply that may be fenced or chatty.
+ *
+ * Models frequently emit JSON with raw newlines/tabs inside string literals, a trailing comma
+ * before a closing brace, or a "<think>" block in front. These repair passes make the reply
+ * usable instead of throwing the whole lesson away.
+ */
+function repairJsonText(s) {
+  let out = '';
+  let inStr = false;
+  let esc = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (inStr) {
+      if (esc) { out += ch; esc = false; continue; }
+      if (ch === '\\') { out += ch; esc = true; continue; }
+      if (ch === '"') {
+        // A quote ends the string only when a structural character follows (`,` `}` `]` `:` or
+        // end of input). Anything else is a raw quote inside the text — escape it.
+        let j = i + 1;
+        while (j < s.length && /\s/.test(s[j])) j++;
+        const nx = s[j];
+        if (nx === undefined || nx === ',' || nx === '}' || nx === ']' || nx === ':') { inStr = false; out += ch; continue; }
+        out += '\\"';
+        continue;
+      }
+      const code = ch.charCodeAt(0);
+      if (code < 0x20) {
+        out += ch === '\n' ? '\\n' : ch === '\r' ? '\\r' : ch === '\t' ? '\\t' : `\\u${code.toString(16).padStart(4, '0')}`;
+        continue;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') { inStr = true; out += ch; continue; }
+    if (ch === ',') {
+      // Drop a trailing comma: only whitespace between it and the closing brace/bracket.
+      let j = i + 1;
+      while (j < s.length && /\s/.test(s[j])) j++;
+      if (s[j] === '}' || s[j] === ']') continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 export function extractJson(text) {
   if (typeof text !== 'string') throw new Error('extractJson: not a string');
   let s = text.trim();
+  s = s.replace(/<(think(?:ing)?|reasoning)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '').trim();
   const fence = s.match(/```(?:json)?\s*([\s\S]*?)```/i);
   if (fence) s = fence[1].trim();
-  try { return JSON.parse(s); } catch { /* keep trying */ }
+  let firstErr = null;
+  const attempt = (candidate) => {
+    try { return { ok: true, value: JSON.parse(candidate) }; }
+    catch (e) { if (!firstErr) firstErr = e; return { ok: false }; }
+  };
+  let r = attempt(s);
+  if (r.ok) return r.value;
+  r = attempt(repairJsonText(s));
+  if (r.ok) return r.value;
   const start = s.search(/[{[]/);
   if (start >= 0) {
     const open = s[start];
@@ -735,12 +800,17 @@ export function extractJson(text) {
         depth--;
         if (depth === 0) {
           const candidate = s.slice(start, i + 1);
-          try { return JSON.parse(candidate); } catch { break; }
+          r = attempt(candidate);
+          if (r.ok) return r.value;
+          r = attempt(repairJsonText(candidate));
+          if (r.ok) return r.value;
+          break;
         }
       }
     }
   }
-  throw new Error('extractJson: no valid JSON found');
+  const why = firstErr ? String(firstErr.message || firstErr).slice(0, 160) : '';
+  throw new Error(`extractJson: no valid JSON found${why ? ` (${why})` : ''}`);
 }
 
 export async function chatJson(opts) {
@@ -749,12 +819,18 @@ export async function chatJson(opts) {
     return { ...out, json: extractJson(out.content) };
   } catch (e) {
     if (isAbortError(e)) throw e;
+    debugLog('json', `parse-failed finish=${out.finishReason || ''} chars=${String(out.content || '').length} reason=${String(e.message || e).slice(0, 160)} tail=${JSON.stringify(String(out.content || '').slice(-120))}`);
     const out2 = await chat({
       ...opts,
       json: false,
       messages: [...opts.messages, { role: 'assistant', content: out.content }, { role: 'user', content: 'Your previous reply was not valid JSON. Reply again with ONLY the JSON object, no prose, no code fences.' }],
     });
-    return { ...out2, json: extractJson(out2.content) };
+    try {
+      return { ...out2, json: extractJson(out2.content) };
+    } catch (e2) {
+      debugLog('json', `parse-failed(repair) finish=${out2.finishReason || ''} chars=${String(out2.content || '').length} reason=${String(e2.message || e2).slice(0, 160)} tail=${JSON.stringify(String(out2.content || '').slice(-120))}`);
+      throw e2;
+    }
   }
 }
 

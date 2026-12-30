@@ -10,6 +10,7 @@ import { publicError, publicErrorForCode, logError, isAbort } from './errors.mjs
 import { listLibrary, matchLibrary, normalizeQuestion } from './library.mjs';
 import { createRelay, getRelay, closeRelay } from './relay.mjs';
 import { generateDemo, checkDemoHtml, MAX_DEMO_HTML, DEMO_DEADLINE_MS } from './pipeline/demo.mjs';
+import { debugLog } from './debug.mjs';
 
 const routes = [];
 function get(path, handler) { routes.push({ method: 'GET', path, handler }); }
@@ -348,7 +349,8 @@ post('/api/kaiqiao/lesson', async (req, res) => {
   }
 
   const ctl = abortOnClose(res);
-  const deadline = Date.now() + lessonDeadlineMs();
+  const t0 = Date.now();
+  const deadline = t0 + lessonDeadlineMs();
   deadlineGuard(res, send, deadline - Date.now() + 4000);
   try {
     // 3) Obvious small talk never reaches a model.
@@ -364,6 +366,7 @@ post('/api/kaiqiao/lesson', async (req, res) => {
       onStage: (stage, detail) => send({ stage, detail }),
       onLive: (live) => send({ live }),
     });
+    debugLog('lesson', `planned kind=${planned.kind}${planned.errorCode ? ` code=${planned.errorCode}` : ''}${planned.detail ? ` detail=${planned.detail.join(' / ').slice(0, 200)}` : ''} elapsed=${Date.now() - t0}ms`);
     if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
     if (planned.kind === 'none') {
       send({ done: true, kind: 'none', message: planned.note || '这张图/这段话里没有看到可以学习的题目。换一张清晰的，或者直接打字告诉我。' });
@@ -436,7 +439,8 @@ post('/api/kaiqiao/demo', async (req, res) => {
   }
   const send = ndjson(res);
   const ctl = abortOnClose(res);
-  const deadline = Date.now() + demoDeadlineMs();
+  const t0 = Date.now();
+  const deadline = t0 + demoDeadlineMs();
   deadlineGuard(res, send, deadline - Date.now() + 4000);
   try {
     send({ stage: 'read', detail: imageDataUrl ? '正在看清照片里的题目…' : '正在读懂你的问题…' });
@@ -445,6 +449,7 @@ post('/api/kaiqiao/demo', async (req, res) => {
       onStage: (stage, detail) => send({ stage, detail }),
       onLive: (live) => send({ live }),
     });
+    debugLog('demo', `generated kind=${out.kind}${out.errorCode ? ` code=${out.errorCode}` : ''} elapsed=${Date.now() - t0}ms`);
     if (ctl.signal.aborted) { try { res.end(); } catch { /* closed */ } return; }
     if (out.kind !== 'demo') {
       const err = publicErrorForCode(out.errorCode || 'generation_failed');

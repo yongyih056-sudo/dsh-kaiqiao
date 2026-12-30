@@ -16,8 +16,8 @@ process.env.KAIQIAO_LESSON_DEADLINE_MS = '4000';
 process.env.KAIQIAO_DEMO_DEADLINE_MS = '4000';
 
 const { handler } = await import('../app/server/app.mjs');
-const { setDshLlm, chat, LLMError } = await import('../app/server/llm.mjs');
-const { planLesson, PLAN_DEADLINE_MS } = await import('../app/server/pipeline/planner.mjs');
+const { setDshLlm, chat, LLMError, extractJson } = await import('../app/server/llm.mjs');
+const { planLesson, PLAN_DEADLINE_MS, resolveMcqAnswer } = await import('../app/server/pipeline/planner.mjs');
 const { livePreview, makeLive, stripThinking } = await import('../app/server/live.mjs');
 
 const results = [];
@@ -213,6 +213,24 @@ try {
   }
 
   check('default lesson deadline is a bounded value', Number.isFinite(PLAN_DEADLINE_MS) && PLAN_DEADLINE_MS > 0 && PLAN_DEADLINE_MS <= 300000, String(PLAN_DEADLINE_MS));
+
+  // 10. Model JSON repair: raw quotes/newlines inside strings, trailing commas, think blocks.
+  {
+    const quoted = extractJson('{"body":"他说"好"就走了","meta":{"ok":true}}');
+    check('extractJson repairs unescaped quotes inside a string', quoted.body === '他说"好"就走了' && quoted.meta.ok === true, JSON.stringify(quoted));
+    const loose = extractJson('{\n"a":"第一行\n第二行",\n"b":[1,2,],\n"c":"x, }",\n}');
+    check('extractJson repairs raw newlines and trailing commas', loose.a === '第一行\n第二行' && loose.b.length === 2 && loose.c === 'x, }', JSON.stringify(loose));
+    const think = extractJson('<think>想一想</think>\n```json\n{"kind":"lesson"}\n```');
+    check('extractJson strips think blocks and fences', think.kind === 'lesson', JSON.stringify(think));
+  }
+
+  // 11. MCQ answer given as a bare option letter maps to the option text.
+  {
+    check('mcq letter answer maps to a prefixed option', resolveMcqAnswer(['A. 3 厘米', 'B. 4 厘米'], 'B') === 'B. 4 厘米');
+    check('mcq letter answer maps by position for plain options', resolveMcqAnswer(['3 厘米', '4 厘米'], 'B') === '4 厘米');
+    check('mcq full-text answer is kept as is', resolveMcqAnswer(['A. 3', 'B. 4'], 'B. 4') === 'B. 4');
+    check('mcq unknown answer is not invented', resolveMcqAnswer(['A. 3', 'B. 4'], 'Z') === 'Z');
+  }
 
   server.closeAllConnections?.();
   await new Promise((resolve) => server.close(resolve));

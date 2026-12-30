@@ -113,10 +113,10 @@ lesson 结构：
   "kind":"lesson",
   "lesson": {
     "meta":{"title":"具体有画面感的标题","domain":"math|physics|chemistry|biology|chinese|english|history|geography|cs|other","subject":"学段+学科 · 知识点，必须带学段，如 初中数学 · 相反数、小学语文 · 的地得","summary":"一句话说明白什么","question":"规范化后的原题/原问题"},
-    "diagnosis":{"bigIdea":"核心思想（一句话）","whyHard":"初学者真正卡在哪","misconceptions":[{"id":"m1","text":"真实具体的误解","why":"为什么"}]},
-    "visual": { "tool":"工具名", "title":"画面标题（建议写）", "caption":"一句话副标题（建议写）", "config":{...}, "controls":[...], "readouts":[...], "notes":["1-2 句观察提示（建议写）"] },
-    "solution":{"answer":"最终答案或结论（直接、明确；多问就分点把每一问的答案都写全）","steps":[{"title":"第 1 步：…","body":"具体推导或解释，写出关键公式和数值"}]},
-    "tutor":{"opening":"一句邀请孩子动手的话，不直接给答案","followups":["自然追问1","自然追问2"]},
+    \"diagnosis\":{\"bigIdea\":\"核心思想（一句话）\",\"whyHard\":\"初学者真正卡在哪\",\"misconceptions\":[{\"id\":\"m1\",\"text\":\"真实具体的误解\",\"why\":\"为什么\"}]},
+    \"solution\":{\"answer\":\"最终答案或结论（直接、明确；多问就分点把每一问的答案都写全）\",\"steps\":[{\"title\":\"第 1 步：…\",\"body\":\"具体推导或解释，写出关键公式和数值\"}]},
+    \"visual\": { \"tool\":\"工具名\", \"title\":\"画面标题（建议写）\", \"caption\":\"一句话副标题（建议写）\", \"config\":{...}, \"controls\":[...], \"readouts\":[...], \"notes\":[\"1-2 句观察提示（建议写）\"] },
+    \"tutor\":{\"opening\":\"一句邀请孩子动手的话，不直接给答案\",\"followups\":[\"自然追问1\",\"自然追问2\"]},
     "assessment":[ 可选：0-3 道单选题 {id,type:"mcq",prompt,options,answer,explain,misconception?} ]
   }
 }
@@ -231,7 +231,8 @@ visual 可以带一个 "derived": {"名字":"表达式", …}，按书写顺序�
 assessment 只允许单选题 mcq，0-3 道；没有合适的题就省略或空数组。绝不出填空题、输入题、简答题。
 
 ## 质量底线
-- lesson.solution 必须有：answer 直接给出最终答案（原题有几问就逐问回答），steps 用 2–6 步把「为什么」和关键计算写清楚，让孩子看完能自己复现；讲解和读数、图形、自测题答案必须完全一致。
+- lesson.solution 必须有，且按上面骨架写在 diagnosis 之后、visual 之前：answer 直接给出最终答案（原题有几问就逐问回答），steps 用 2–6 步把「为什么」和关键计算写清楚，让孩子看完能自己复现；讲解和读数、图形、自测题答案必须完全一致。绝不能因为 visual 很长就省略 solution。
+- JSON 必须完整闭合：写完 visual 还要继续写 tutor 和 assessment，最后补齐所有括号；不要中途停下。
 - 所有数字、表达式自己先算对；公式、几何、答案彼此一致。多步几何/代数题先在草稿里完整推导，再把坐标、长度等中间量逐一写进 derived；控制变量的 min/max 必须覆盖题意要求的完整区间；距离一律用 sqrt((x1-x2)^2+(y1-y2)^2) 由坐标直接表达，不要凭感觉化简，不要引入比例参数来限制点本来能走的范围。
 - 标题和文案用简体中文，具体、直接、有温度；孩子一打开就知道要动哪里、看什么。
 - 如果输入是图片，先认真读出题目、数字、图形关系。

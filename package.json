@@ -1,6 +1,6 @@
 {
   "name": "dsh-kaiqiao",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "type": "module",
   "description": "KaiQiao plugin for DSH: a native sidebar panel for interactive lessons, using DSH's own model service.",

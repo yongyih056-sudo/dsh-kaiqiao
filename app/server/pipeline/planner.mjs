@@ -7,6 +7,7 @@ import * as math from 'mathjs';
 import { chatJson, MODELS, isAbortError } from '../llm.mjs';
 import { plannerMessages } from '../prompts.mjs';
 import { makeLive } from '../live.mjs';
+import { debugLog, errLine } from '../debug.mjs';
 
 // Wall-clock budget for one lesson plan. Every model call (including validation retries,
 // JSON repairs and the budget bumps inside chat()) shares it, so a slow or stuck model
@@ -27,6 +28,27 @@ export const INTERACTIVE_TOOLS = new Set(['number_line', 'coordinate_plane', 'ba
 const ID_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const isStr = (x) => typeof x === 'string' && x.trim().length > 0;
 const isNum = (x) => typeof x === 'number' && Number.isFinite(x);
+
+/**
+ * A model often writes the answer as a bare option letter ("B") while options are the full
+ * texts ("A. 3 厘米" / "3 厘米"). Map that letter to the matching option text so a good quiz
+ * is not thrown away for a formatting difference.
+ */
+export function resolveMcqAnswer(options, rawAnswer) {
+  const answer = String(rawAnswer ?? '').trim();
+  if (!answer) return '';
+  if (options.includes(answer)) return answer;
+  const m = /^([A-Da-d])(?:\s*[.、．:：)）]|\s*$)/.exec(answer);
+  if (!m) return answer;
+  const letter = m[1].toUpperCase();
+  const idx = letter.charCodeAt(0) - 65;
+  const prefixed = options.find((o) => new RegExp(`^\\s*${letter}\\s*[.、．:：)）]`).test(o));
+  if (prefixed) return prefixed;
+  if (/^[A-Da-d]$/.test(answer) && idx < options.length && !options.some((o) => /^\s*[A-D]\s*[.、．:：)）]/.test(o))) {
+    return options[idx];
+  }
+  return answer;
+}
 
 // Keep in sync with FUNCS in web/src/lib/expr.js.
 export const EXPR_FUNCS = new Set(['sqrt', 'sin', 'cos', 'tan', 'asin', 'acos', 'atan', 'atan2', 'abs', 'min', 'max', 'round', 'floor', 'ceil', 'pow', 'log', 'exp', 'sign', 'hypot', 'pi', 'PI', 'E']);
@@ -463,8 +485,10 @@ export function validateAndBuild(lesson, visualize) {
   if (Array.isArray(lesson.assessment)) {
     for (const q of lesson.assessment.slice(0, 4)) {
       if (!q || q.type !== 'mcq') { push('assessment', 'only optional multiple-choice (mcq) questions are allowed'); continue; }
-      if (!isStr(q.id) || !isStr(q.prompt) || !Array.isArray(q.options) || q.options.length < 2 || !q.options.includes(q.answer)) { push('assessment', 'mcq needs id, prompt, >=2 options and answer in options'); continue; }
-      assessment.push({ id: String(q.id), type: 'mcq', prompt: q.prompt, options: q.options.map(String), answer: String(q.answer), explain: typeof q.explain === 'string' ? q.explain : '', misconception: typeof q.misconception === 'string' ? q.misconception : undefined });
+      const opts = Array.isArray(q.options) ? q.options.map(String) : [];
+      const answer = resolveMcqAnswer(opts, q.answer);
+      if (!isStr(q.id) || !isStr(q.prompt) || opts.length < 2 || !answer || !opts.includes(answer)) { push('assessment', 'mcq needs id, prompt, >=2 options and answer in options'); continue; }
+      assessment.push({ id: String(q.id), type: 'mcq', prompt: q.prompt, options: opts, answer, explain: typeof q.explain === 'string' ? q.explain : '', misconception: typeof q.misconception === 'string' ? q.misconception : undefined });
     }
   }
 
@@ -539,9 +563,10 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
   const timedOut = () => ({ kind: 'error', errorCode: 'llm_timeout', timings: { plan: Date.now() - t0, total: Date.now() - t0 } });
   const model = imageDataUrl ? MODELS.vision : MODELS.architect;
   const live = makeLive({ kind: 'lesson', model, onLive });
-  // Latency: the first attempt runs with reasoning off (fast). Only if the JSON fails validation
-  // do we retry — and then, for hard inputs, allow a little reasoning so the second try can succeed.
-  const complexTask = Boolean(imageDataUrl) || String(input || '').length > 70 || /(最大|最小|证明|动点|几何|二次函数|抛物线|方程|综合|求[^，。]{0,8}值|cos|sin|tan|导数|积分)/.test(String(input || ''));
+  debugLog('planner', `start image=${Boolean(imageDataUrl)} inputChars=${String(input || '').length} budgetMs=${Math.max(0, limit - t0)}`);
+  // Every attempt runs with reasoning off. Escalating to a thinking effort for "hard" inputs made
+  // the retry spend its whole output budget on hidden reasoning (measured: 15k reasoning chars,
+  // 0 answer chars, then a 90s timeout) — the correction turn is fast only with reasoning off.
 
   // One planning pass (up to 2 model calls). Returns a final result, or { retry: true, errors }
   // when both calls produced a lesson that failed validation.
@@ -554,7 +579,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
       if (left < PLAN_MIN_CALL_MS) return timedOut();
       let out;
       try {
-        const effort = attempt === 0 ? 'none' : (complexTask ? 'low' : 'none');
+        const effort = 'none';
         // Keep one slice of the budget for the correction turn so a slow first answer can
         // still be fixed; the last allowed attempt may use whatever is left.
         const slice = attempt === 0 && left > PLAN_CALL_TIMEOUT_MS + 20000 ? PLAN_CALL_TIMEOUT_MS : left;
@@ -570,6 +595,7 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
         const status = Number(e?.status || 0);
         const netErr = /fetch failed|ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|network/i.test(`${e?.message || ''} ${e?.cause?.code || ''}`);
         const errorCode = netErr ? 'llm_unreachable' : status === 413 ? 'image_rejected' : status === 402 || status === 403 || status === 401 ? 'llm_unavailable' : status === 429 ? 'llm_busy' : status === 408 || status === 504 ? 'llm_timeout' : 'generation_failed';
+        debugLog('planner', `call-error attempt=${attempt + 1} vis=${vis} code=${errorCode} ${errLine(e)} elapsed=${Date.now() - t0}ms`);
         return { kind: 'error', errorCode, timings: { plan: Date.now() - t0, total: Date.now() - t0 } };
       }
       const j = out.json || {};
@@ -602,15 +628,20 @@ export async function planLesson({ input, imageDataUrl, visualize = true, hint, 
           };
         }
         lastErrors = res.errors;
+        const shape = Object.keys(j.lesson || j).map((k) => `${k}:${(j.lesson || j)[k] && typeof (j.lesson || j)[k] === 'object' ? Object.keys((j.lesson || j)[k]).slice(0, 12).join('/') : typeof (j.lesson || j)[k]}`).join(' ');
+        debugLog('planner', `invalid attempt=${attempt + 1} vis=${vis} errors=${res.errors.slice(0, 6).join(' | ').slice(0, 500)} shape=[${shape.slice(0, 400)}] elapsed=${Date.now() - t0}ms`);
         console.warn(`[planner] ${vis ? 'visual' : 'text'} attempt ${attempt + 1} invalid: ${res.errors.slice(0, 3).join(' | ')}`);
       } else {
         lastErrors = ['kind: must be lesson | homework | none'];
       }
       if (attempt === 0) {
+        const fixHint = lastErrors.some((e) => String(e).startsWith('solution'))
+          ? '必须补上 "solution":{"answer":"…","steps":[{"title":"…","body":"…"}]}（2-6 步，写在 diagnosis 之后），其余内容保持不变。\n'
+          : '';
         messages = [
           ...messages,
           { role: 'assistant', content: JSON.stringify(j).slice(0, 5000) },
-          { role: 'user', content: `上面的 JSON 有以下问题，请修正后重新输出完整 JSON（只输出 JSON）：\n${lastErrors.slice(0, 8).join('\n')}` },
+          { role: 'user', content: `上面的 JSON 有以下问题，请修正后重新输出完整 JSON（只输出 JSON）：\n${fixHint}${lastErrors.slice(0, 8).join('\n')}` },
         ];
       }
     }
